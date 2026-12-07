@@ -1,0 +1,6 @@
+{
+  "name": "ห้องเรียนจอมเวท ม.3/1 — Adventurer's Guild Portfolio",
+  "description": "เว็บไซต์แสดงผลงานนักเรียนในธีมเกม RPG แฟนตาซี (Adventurer's Guild) รวมทำเนียบผู้กล้า คลังภารกิจ และหอเกียรติยศของนักเรียนห้อง ม.3/1",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

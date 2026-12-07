@@ -1,0 +1,313 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'tuddown43845@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints (Pillar 2 & Pillar 5) ---
+    function isValidGallerySettings(data) {
+      return data.keys().hasAll([
+          'exhibitionTitle',
+          'subjectName',
+          'classroomLabel',
+          'subtitle',
+          'leftSignLabel',
+          'rightSignLabel',
+          'published',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'exhibitionTitle',
+          'subjectName',
+          'classroomLabel',
+          'subtitle',
+          'leftSignLabel',
+          'rightSignLabel',
+          'published',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.exhibitionTitle is string && data.exhibitionTitle.size() >= 1 && data.exhibitionTitle.size() <= 80
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80
+        && data.classroomLabel is string && data.classroomLabel.size() >= 1 && data.classroomLabel.size() <= 40
+        && data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 200
+        && data.leftSignLabel is string && data.leftSignLabel.size() >= 1 && data.leftSignLabel.size() <= 40
+        && data.rightSignLabel is string && data.rightSignLabel.size() >= 1 && data.rightSignLabel.size() <= 40
+        && data.published is bool
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidToolsList(tools) {
+      return tools is list
+        && tools.size() <= 8
+        && (tools.size() == 0 || (tools[0] is string && tools[0].size() >= 1 && tools[0].size() <= 40));
+    }
+
+    function isValidBooth(data) {
+      return data.keys().hasAll([
+          'boothCode',
+          'slotIndex',
+          'auraColor',
+          'title',
+          'category',
+          'studentName',
+          'studentNickname',
+          'studentClass',
+          'studentAvatar',
+          'concept',
+          'description',
+          'tools',
+          'artworkKind',
+          'imageUrl',
+          'published',
+          'likesCount',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'boothCode',
+          'slotIndex',
+          'auraColor',
+          'title',
+          'category',
+          'studentName',
+          'studentNickname',
+          'studentClass',
+          'studentAvatar',
+          'concept',
+          'description',
+          'tools',
+          'artworkKind',
+          'imageUrl',
+          'published',
+          'likesCount',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.boothCode is string && data.boothCode.size() >= 1 && data.boothCode.size() <= 20
+        && data.slotIndex is int && data.slotIndex >= 0 && data.slotIndex <= 11
+        && data.auraColor is string && data.auraColor.size() == 7 && data.auraColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentNickname is string && data.studentNickname.size() >= 1 && data.studentNickname.size() <= 30
+        && data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 30
+        && data.studentAvatar in ['boy', 'girl', 'robot', 'wizard']
+        && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 200
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && isValidToolsList(data.tools)
+        && data.artworkKind in [
+          'solar-greenhouse',
+          'thai-myth-art',
+          'ai-sign-language',
+          'micro-game',
+          'eco-packaging',
+          'space-soundscape'
+        ]
+        && data.imageUrl is string && data.imageUrl.size() <= 500 && data.imageUrl.matches('^(|https://.+)$')
+        && data.published is bool
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoothLike(data, boothId) {
+      return data.keys().hasAll(['userId', 'boothId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'boothId', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.boothId)
+        && data.boothId == boothId
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminMember(data, userId) {
+      return data.keys().hasAll(['userId', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'role', 'addedBy', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.role == 'teacher_admin'
+        && isValidId(data.addedBy)
+        && data.addedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // --- Collection 1: Gallery Settings ---
+    match /gallerySettings/{settingId} {
+      allow get: if isValidId(settingId) && (
+        resource == null || existing().published == true || isAdmin()
+      );
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidGallerySettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidGallerySettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'exhibitionTitle',
+          'subjectName',
+          'classroomLabel',
+          'subtitle',
+          'leftSignLabel',
+          'rightSignLabel',
+          'published',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // --- Collection 2: Exhibition Booths ---
+    match /booths/{boothId} {
+      allow get: if isValidId(boothId) && (
+        resource == null || existing().published == true || isAdmin()
+      );
+      allow list: if resource.data.published == true || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(boothId)
+        && isValidBooth(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().likesCount <= 1000
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(boothId)
+        && isValidBooth(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin full edit of non-immutable booth fields
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'boothCode',
+              'slotIndex',
+              'auraColor',
+              'title',
+              'category',
+              'studentName',
+              'studentNickname',
+              'studentClass',
+              'studentAvatar',
+              'concept',
+              'description',
+              'tools',
+              'artworkKind',
+              'imageUrl',
+              'published',
+              'likesCount',
+              'updatedAt'
+            ])
+            && isAdmin()
+          ) ||
+          // Action 2: Verified visitor atomic +1 like paired with /likes/{uid}
+          (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && existsAfter(/databases/$(database)/documents/booths/$(boothId)/likes/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(boothId)
+        && isAdmin();
+
+      // --- Subcollection: Verified Booth Likes (Pillar 1 Master Gate & Pillar 7 Atomicity) ---
+      match /likes/{userId} {
+        allow get: if isVerifiedUser()
+          && isValidId(boothId)
+          && isValidId(userId)
+          && (userId == request.auth.uid || isAdmin());
+
+        allow list: if isVerifiedUser()
+          && isValidId(boothId)
+          && (resource.data.userId == request.auth.uid || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(boothId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && isValidBoothLike(incoming(), boothId)
+          && exists(/databases/$(database)/documents/booths/$(boothId))
+          && get(/databases/$(database)/documents/booths/$(boothId)).data.published == true
+          && getAfter(/databases/$(database)/documents/booths/$(boothId)).data.likesCount
+             == get(/databases/$(database)/documents/booths/$(boothId)).data.likesCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(boothId)
+          && isValidId(userId)
+          && isAdmin();
+      }
+    }
+
+    // --- Collection 3: Admin Allowlist (Strictly Protected, No Self-Assignment) ---
+    match /admins/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidAdminMember(incoming(), userId)
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", "IBM Plex Sans Thai", serif;
+  --font-sans: "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #070911;
+  --color-guild-surface: #0E1322;
+  --color-guild-card: #131A2C;
+  --color-guild-gold: #EAB949;
+  --color-guild-gold-bright: #F7D774;
+  --color-guild-violet: #9D6BFF;
+  --color-guild-blue: #38BDF8;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #070911;
+    color: #E6EBF5;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Luminous RPG card hover borders — compositor-friendly transitions */
+.guild-card-gold {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.guild-card-gold:hover,
+.guild-card-gold:focus-visible {
+  transform: translateY(-4px);
+  border-color: rgba(234, 185, 73, 0.72);
+  box-shadow: 0 18px 42px -18px rgba(234, 185, 73, 0.34),
+    0 0 0 1px rgba(234, 185, 73, 0.32);
+}
+
+.guild-card-violet {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.guild-card-violet:hover,
+.guild-card-violet:focus-visible {
+  transform: translateY(-4px);
+  border-color: rgba(157, 107, 255, 0.78);
+  box-shadow: 0 18px 42px -18px rgba(157, 107, 255, 0.36),
+    0 0 0 1px rgba(157, 107, 255, 0.34);
+}
+
+.guild-card-blue {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.guild-card-blue:hover,
+.guild-card-blue:focus-visible {
+  transform: translateY(-4px);
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow: 0 18px 42px -18px rgba(56, 189, 248, 0.36),
+    0 0 0 1px rgba(56, 189, 248, 0.34);
+}
+
+@keyframes crown-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-crown-float {
+  animation: crown-float 3.2s ease-in-out infinite;
+}
+
+@keyframes runic-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-runic-spin {
+  animation: runic-spin 42s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-crown-float,
+  .animate-runic-spin {
+    animation: none;
+  }
+  .guild-card-gold:hover,
+  .guild-card-violet:hover,
+  .guild-card-blue:hover {
+    transform: none;
+  }
+}

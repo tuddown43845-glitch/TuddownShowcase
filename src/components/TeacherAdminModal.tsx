@@ -1,0 +1,933 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  Database,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  Save,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import {
+  ARTWORK_KIND_LABELS,
+  AURA_COLOR_OPTIONS,
+  AVATAR_PRESETS,
+  BOOTH_SLOTS,
+  type ArtworkKind,
+  type AvatarId,
+  type ExhibitionBooth,
+  type GallerySettings,
+} from '../data/galleryData';
+import {
+  removeBooth,
+  saveBooth,
+  saveGallerySettings,
+  seedInitialExhibitionData,
+  type BoothDraftInput,
+} from '../services/galleryService';
+import { AvatarSvg } from './AvatarSvg';
+
+interface TeacherAdminModalProps {
+  open: boolean;
+  user: User | null;
+  isAdmin: boolean;
+  authLoading: boolean;
+  settings: GallerySettings;
+  booths: ExhibitionBooth[];
+  hasCloudBooths: boolean;
+  onSignInGoogle: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onSettingsSaved: (next: GallerySettings) => void;
+  onClose: () => void;
+}
+
+type AdminTab = 'booths' | 'settings';
+
+function createEmptyDraft(usedSlots: Set<number>, defaultClass: string): BoothDraftInput {
+  let nextSlot = 0;
+  for (let i = 0; i < BOOTH_SLOTS.length; i++) {
+    if (!usedSlots.has(i)) {
+      nextSlot = i;
+      break;
+    }
+  }
+  return {
+    boothCode: `บูธ ${String(nextSlot + 1).padStart(2, '0')}`,
+    slotIndex: nextSlot,
+    auraColor: AURA_COLOR_OPTIONS[nextSlot % AURA_COLOR_OPTIONS.length].hex,
+    title: '',
+    category: 'วิทยาการคำนวณ',
+    studentName: '',
+    studentNickname: '',
+    studentClass: defaultClass || 'ม.3/1',
+    studentAvatar: 'boy',
+    concept: '',
+    description: '',
+    tools: ['React', 'Design'],
+    artworkKind: 'solar-greenhouse',
+    imageUrl: '',
+    published: true,
+  };
+}
+
+export function TeacherAdminModal({
+  open,
+  user,
+  isAdmin,
+  authLoading,
+  settings,
+  booths,
+  hasCloudBooths,
+  onSignInGoogle,
+  onSignOut,
+  onSettingsSaved,
+  onClose,
+}: TeacherAdminModalProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('booths');
+  const [editingBooth, setEditingBooth] = useState<ExhibitionBooth | null>(null);
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [boothDraft, setBoothDraft] = useState<BoothDraftInput>(() =>
+    createEmptyDraft(new Set(), settings.classroomLabel)
+  );
+  const [toolsInput, setToolsInput] = useState('');
+
+  const [settingsDraft, setSettingsDraft] = useState<GallerySettings>(settings);
+  const [saving, setSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setSettingsDraft(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const usedSlots = new Set(booths.map((b) => b.slotIndex));
+
+  const startCreateBooth = () => {
+    const draft = createEmptyDraft(usedSlots, settings.classroomLabel);
+    setEditingBooth(null);
+    setIsCreatingNew(true);
+    setBoothDraft(draft);
+    setToolsInput(draft.tools.join(', '));
+    setStatusMessage(null);
+  };
+
+  const startEditBooth = (booth: ExhibitionBooth) => {
+    setEditingBooth(booth);
+    setIsCreatingNew(false);
+    setBoothDraft({
+      id: booth.id,
+      boothCode: booth.boothCode,
+      slotIndex: booth.slotIndex,
+      auraColor: booth.auraColor,
+      title: booth.title,
+      category: booth.category,
+      studentName: booth.studentName,
+      studentNickname: booth.studentNickname,
+      studentClass: booth.studentClass,
+      studentAvatar: booth.studentAvatar,
+      concept: booth.concept,
+      description: booth.description,
+      tools: booth.tools,
+      artworkKind: booth.artworkKind,
+      imageUrl: booth.imageUrl,
+      published: booth.published,
+    });
+    setToolsInput(booth.tools.join(', '));
+    setStatusMessage(null);
+  };
+
+  const cancelBoothEditor = () => {
+    setEditingBooth(null);
+    setIsCreatingNew(false);
+    setStatusMessage(null);
+  };
+
+  const handleSaveBooth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (!boothDraft.title.trim() || !boothDraft.studentName.trim()) {
+      setStatusMessage({
+        type: 'error',
+        text: 'กรุณากรอกชื่อผลงานและชื่อนักเรียนผู้สร้างให้ครบถ้วน',
+      });
+      return;
+    }
+    if (boothDraft.imageUrl.trim() && !/^https:\/\/.+/.test(boothDraft.imageUrl.trim())) {
+      setStatusMessage({
+        type: 'error',
+        text: 'ลิงก์รูปภาพต้องขึ้นต้นด้วย https:// เท่านั้น (หรือเว้นว่างเพื่อใช้ภาพเวกเตอร์ในตัว)',
+      });
+      return;
+    }
+
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const parsedTools = toolsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+      await saveBooth({ ...boothDraft, tools: parsedTools }, editingBooth, user.uid);
+      setStatusMessage({
+        type: 'success',
+        text: isCreatingNew
+          ? 'เพิ่มผลงานใหม่ขึ้นฐานข้อมูลออนไลน์เรียบร้อยแล้ว'
+          : 'บันทึกการแก้ไขผลงานเรียบร้อยแล้ว',
+      });
+      setEditingBooth(null);
+      setIsCreatingNew(false);
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'ไม่สามารถบันทึกผลงานได้',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteBooth = async (booth: ExhibitionBooth) => {
+    if (!booth.isFromCloud) {
+      setStatusMessage({
+        type: 'error',
+        text: 'ผลงานตัวอย่างยังไม่ได้บันทึกลงฐานข้อมูล กดปุ่ม "นำเข้าชุดตัวอย่างลงฐานข้อมูล" ก่อนแก้ไขหรือลบ',
+      });
+      return;
+    }
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      await removeBooth(booth.id);
+      setStatusMessage({ type: 'success', text: `ลบ "${booth.title}" ออกจากหอศิลป์แล้ว` });
+      if (editingBooth?.id === booth.id) {
+        setEditingBooth(null);
+      }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'ไม่สามารถลบผลงานได้',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    if (!user) return;
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      await seedInitialExhibitionData(user.uid);
+      setStatusMessage({
+        type: 'success',
+        text: 'บันทึกชุดผลงานตัวอย่าง 6 บูธลงฐานข้อมูลออนไลน์แล้ว พร้อมแก้ไขได้ทันที',
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'ไม่สามารถนำเข้าข้อมูลตัวอย่างได้',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      await saveGallerySettings(settingsDraft, user.uid);
+      onSettingsSaved(settingsDraft);
+      setStatusMessage({
+        type: 'success',
+        text: 'อัปเดตชื่อนิทรรศการ ชื่อวิชา และป้ายบอกทางเรียบร้อยแล้ว',
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่าได้',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="teacher-admin-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060D]/85 p-4 backdrop-blur-md sm:p-6"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#EAB949]/45 bg-[#0E1425] shadow-2xl"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4 border-b border-white/10 bg-[#141D35] px-6 py-4">
+          <div>
+            <p className="text-xs font-medium text-[#EAB949]">Teacher Management · ฐานข้อมูลออนไลน์</p>
+            <h2 id="teacher-admin-title" className="mt-0.5 text-xl font-bold text-white">
+              จัดการผลงานและตั้งค่านิทรรศการ
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {user && (
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-white/30 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">ออกจากระบบ</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#0A0F1D] text-slate-300 hover:border-[#EAB949] hover:text-white"
+              aria-label="ปิดหน้าต่างจัดการ"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          {authLoading ? (
+            <div className="py-16 text-center text-sm text-slate-400">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
+          ) : !user ? (
+            <div className="mx-auto max-w-md py-10 text-center">
+              <Settings className="mx-auto h-11 w-11 text-[#EAB949]" aria-hidden="true" />
+              <h3 className="mt-4 text-lg font-bold text-white">เข้าสู่ระบบสำหรับครูผู้ดูแลนิทรรศการ</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                เข้าสู่ระบบด้วยบัญชี Google เพื่อแก้ไขชื่อวิชา ชื่อนิทรรศการ เพิ่ม/ลบผลงานนักเรียน
+                และบันทึกข้อมูลออนไลน์ให้ผู้เข้าชมทุกคนเห็นตรงกันแบบเรียลไทม์
+              </p>
+              <button
+                type="button"
+                onClick={() => void onSignInGoogle()}
+                className="mt-6 inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-[#EAB949] px-6 py-2.5 text-sm font-bold text-[#070911] hover:bg-[#F7D774]"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span>เข้าสู่ระบบด้วย Google</span>
+              </button>
+            </div>
+          ) : !isAdmin ? (
+            <div className="mx-auto max-w-md py-10 text-center">
+              <p className="text-base font-semibold text-white">
+                บัญชี {user.email} ยังไม่มีสิทธิ์ผู้ดูแลระบบ
+              </p>
+              <p className="mt-2 text-sm text-slate-400">
+                คุณยังสามารถเดินชมผลงานและกดมอบหัวใจบันทึกออนไลน์ได้ตามปกติ
+                หากต้องการแก้ไขผลงาน กรุณาเข้าสู่ระบบด้วยบัญชีครูผู้สร้างแอปนี้
+              </p>
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 px-5 py-2 text-sm font-semibold text-slate-200 hover:border-[#EAB949]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>เปลี่ยนบัญชีผู้ใช้</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Signed-in Teacher Banner + Tabs */}
+              <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0A0F1D] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('booths');
+                      setStatusMessage(null);
+                    }}
+                    className={`min-h-[38px] whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold sm:text-sm ${
+                      activeTab === 'booths'
+                        ? 'bg-[#EAB949] text-[#070911]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    จัดการบูธผลงาน ({booths.length}/12)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('settings');
+                      setEditingBooth(null);
+                      setIsCreatingNew(false);
+                      setStatusMessage(null);
+                    }}
+                    className={`min-h-[38px] whitespace-nowrap rounded-lg px-4 py-1.5 text-xs font-semibold sm:text-sm ${
+                      activeTab === 'settings'
+                        ? 'bg-[#EAB949] text-[#070911]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    ตั้งค่าชื่อวิชาและห้องเรียน
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-400">
+                  ครูผู้ดูแล: <span className="font-medium text-slate-200">{user.email}</span>
+                </p>
+              </div>
+
+              {/* Status Feedback Banner */}
+              {statusMessage && (
+                <div
+                  className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${
+                    statusMessage.type === 'success'
+                      ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-950/50 text-rose-200'
+                  }`}
+                >
+                  {statusMessage.type === 'success' && <Check className="h-4 w-4 shrink-0" />}
+                  <span>{statusMessage.text}</span>
+                </div>
+              )}
+
+              {/* Tab 1: Booths CRUD */}
+              {activeTab === 'booths' && (
+                <div>
+                  {/* Optional 1-click seed if Firestore has no booths yet */}
+                  {!hasCloudBooths && !isCreatingNew && !editingBooth && (
+                    <div className="mb-5 flex flex-col justify-between gap-3 rounded-xl border border-[#38BDF8]/35 bg-[#101C32] p-4 sm:flex-row sm:items-center">
+                      <div>
+                        <p className="text-sm font-semibold text-white">
+                          ฐานข้อมูลออนไลน์ยังว่างอยู่ (กำลังแสดงชุดข้อมูลตัวอย่าง)
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-300">
+                          กดปุ่มด้านขวาเพื่อนำเข้า 6 บูธตัวอย่างลงฐานข้อมูล แล้วแก้ไขหรือเพิ่มผลงานใหม่ได้ทันที
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleSeedDemo()}
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#38BDF8] px-4 py-2 text-xs font-bold text-[#070911] hover:bg-[#7DD3FC] disabled:opacity-60"
+                      >
+                        <Database className="h-4 w-4" aria-hidden="true" />
+                        <span>นำเข้าชุดตัวอย่างลงฐานข้อมูล</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {isCreatingNew || editingBooth ? (
+                    /* Booth Create / Edit Form */
+                    <form onSubmit={(e) => void handleSaveBooth(e)} className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-base font-bold text-white">
+                          {isCreatingNew ? 'เพิ่มผลงานนักเรียนใหม่' : `แก้ไขผลงาน: ${editingBooth?.title}`}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={cancelBoothEditor}
+                          className="text-xs font-medium text-slate-400 hover:text-white"
+                        >
+                          ยกเลิกและกลับรายการ
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            ชื่อผลงาน *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={100}
+                            value={boothDraft.title}
+                            onChange={(e) =>
+                              setBoothDraft({ ...boothDraft, title: e.target.value })
+                            }
+                            placeholder="เช่น หุ่นยนต์รดน้ำอัตโนมัติ"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            ชื่อวิชา / หมวดหมู่ผลงาน *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={60}
+                            value={boothDraft.category}
+                            onChange={(e) =>
+                              setBoothDraft({ ...boothDraft, category: e.target.value })
+                            }
+                            placeholder="เช่น วิทยาการคำนวณ, ศิลปะดิจิทัล"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            ชื่อ-นามสกุล นักเรียน *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={80}
+                            value={boothDraft.studentName}
+                            onChange={(e) =>
+                              setBoothDraft({ ...boothDraft, studentName: e.target.value })
+                            }
+                            placeholder="เช่น ด.ช. ธนกฤต ศิริโรจน์"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-300">
+                              ชื่อเล่น *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxLength={30}
+                              value={boothDraft.studentNickname}
+                              onChange={(e) =>
+                                setBoothDraft({ ...boothDraft, studentNickname: e.target.value })
+                              }
+                              placeholder="เช่น กฤต"
+                              className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-300">
+                              ห้องเรียน *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxLength={30}
+                              value={boothDraft.studentClass}
+                              onChange={(e) =>
+                                setBoothDraft({ ...boothDraft, studentClass: e.target.value })
+                              }
+                              placeholder="เช่น ม.3/1"
+                              className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            รหัสบูธ & ตำแหน่งบนแผนที่
+                          </label>
+                          <div className="mt-1.5 grid grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              maxLength={20}
+                              value={boothDraft.boothCode}
+                              onChange={(e) =>
+                                setBoothDraft({ ...boothDraft, boothCode: e.target.value })
+                              }
+                              className="min-h-[42px] rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            />
+                            <select
+                              value={boothDraft.slotIndex}
+                              onChange={(e) =>
+                                setBoothDraft({
+                                  ...boothDraft,
+                                  slotIndex: Number(e.target.value),
+                                })
+                              }
+                              className="col-span-2 min-h-[42px] rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            >
+                              {BOOTH_SLOTS.map((slot) => (
+                                <option key={slot.slotIndex} value={slot.slotIndex}>
+                                  ช่อง {slot.slotIndex + 1} ({slot.label})
+                                  {usedSlots.has(slot.slotIndex) &&
+                                  editingBooth?.slotIndex !== slot.slotIndex
+                                    ? ' · มีบูธแล้ว'
+                                    : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            ภาพผลงานเวกเตอร์ในตัว & สีออร่าบูธ
+                          </label>
+                          <div className="mt-1.5 grid grid-cols-2 gap-2">
+                            <select
+                              value={boothDraft.artworkKind}
+                              onChange={(e) =>
+                                setBoothDraft({
+                                  ...boothDraft,
+                                  artworkKind: e.target.value as ArtworkKind,
+                                })
+                              }
+                              className="min-h-[42px] rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            >
+                              {Object.entries(ARTWORK_KIND_LABELS).map(([key, label]) => (
+                                <option key={key} value={key}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={boothDraft.auraColor}
+                              onChange={(e) =>
+                                setBoothDraft({ ...boothDraft, auraColor: e.target.value })
+                              }
+                              className="min-h-[42px] rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            >
+                              {AURA_COLOR_OPTIONS.map((opt) => (
+                                <option key={opt.hex} value={opt.hex}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Student Avatar Picker */}
+                      <div>
+                        <p className="text-xs font-medium text-slate-300">อวตารตัวละครของนักเรียน</p>
+                        <div className="mt-1.5 grid grid-cols-4 gap-2">
+                          {AVATAR_PRESETS.map((preset) => {
+                            const active = boothDraft.studentAvatar === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() =>
+                                  setBoothDraft({
+                                    ...boothDraft,
+                                    studentAvatar: preset.id as AvatarId,
+                                  })
+                                }
+                                className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+                                  active
+                                    ? 'border-[#EAB949] bg-[#19223B] text-[#F7D774]'
+                                    : 'border-white/10 bg-[#090D18] text-slate-300 hover:border-white/25'
+                                }`}
+                              >
+                                <AvatarSvg avatarId={preset.id} className="h-7 w-7 shrink-0" />
+                                <span className="hidden sm:inline">{preset.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          แนวคิดหลัก (1 ประโยคสั้นๆ) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={200}
+                          value={boothDraft.concept}
+                          onChange={(e) =>
+                            setBoothDraft({ ...boothDraft, concept: e.target.value })
+                          }
+                          placeholder="สรุปแนวคิดสำคัญของชิ้นงานนี้"
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          คำอธิบายรายละเอียดผลงาน *
+                        </label>
+                        <textarea
+                          required
+                          rows={3}
+                          maxLength={1000}
+                          value={boothDraft.description}
+                          onChange={(e) =>
+                            setBoothDraft({ ...boothDraft, description: e.target.value })
+                          }
+                          placeholder="อธิบายขั้นตอนการทำ ผลลัพธ์ และจุดเด่นของผลงาน"
+                          className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#090D18] p-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            เครื่องมือที่ใช้ (คั่นด้วยเครื่องหมายจุลภาค ,)
+                          </label>
+                          <input
+                            type="text"
+                            value={toolsInput}
+                            onChange={(e) => setToolsInput(e.target.value)}
+                            placeholder="เช่น Canva, Arduino, Python"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300">
+                            ลิงก์รูปภาพผลงานจริง (ไม่บังคับ · https://)
+                          </label>
+                          <input
+                            type="url"
+                            maxLength={500}
+                            value={boothDraft.imageUrl}
+                            onChange={(e) =>
+                              setBoothDraft({ ...boothDraft, imageUrl: e.target.value })
+                            }
+                            placeholder="เว้นว่างเพื่อใช้ภาพเวกเตอร์ในตัว"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">
+                        <label className="inline-flex items-center gap-2 text-sm text-slate-200">
+                          <input
+                            type="checkbox"
+                            checked={boothDraft.published}
+                            onChange={(e) =>
+                              setBoothDraft({ ...boothDraft, published: e.target.checked })
+                            }
+                            className="h-4 w-4 accent-[#EAB949]"
+                          />
+                          <span>เผยแพร่ให้ผู้เข้าชมเห็นบนแผนที่</span>
+                        </label>
+
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={cancelBoothEditor}
+                            className="min-h-[42px] rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-slate-300 hover:text-white"
+                          >
+                            ยกเลิก
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={saving}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#EAB949] px-5 py-2 text-sm font-bold text-[#070911] hover:bg-[#F7D774] disabled:opacity-60"
+                          >
+                            <Save className="h-4 w-4" aria-hidden="true" />
+                            <span>{saving ? 'กำลังบันทึก...' : 'บันทึกผลงาน'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Booths Management List */
+                    <div>
+                      <div className="mb-4 flex items-center justify-between gap-4">
+                        <p className="text-sm text-slate-300">
+                          วางผลงานบนแผนที่ได้สูงสุด <span className="font-mono font-semibold text-white">12</span> บูธ
+                        </p>
+                        <button
+                          type="button"
+                          disabled={booths.length >= BOOTH_SLOTS.length}
+                          onClick={startCreateBooth}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#EAB949] px-4 py-2 text-xs font-bold text-[#070911] hover:bg-[#F7D774] disabled:opacity-50 sm:text-sm"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          <span>เพิ่มผลงานใหม่</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {booths.map((booth) => (
+                          <div
+                            key={booth.id}
+                            className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#11182B] p-4 sm:flex-row sm:items-center"
+                          >
+                            <div className="flex items-center gap-3.5">
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0A0F1D]">
+                                <AvatarSvg avatarId={booth.studentAvatar} className="h-10 w-10" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs text-slate-400">
+                                  {booth.boothCode} · ช่องที่ {booth.slotIndex + 1} · {booth.category}
+                                  {!booth.published ? ' · ฉบับร่าง (ซ่อนอยู่)' : ''}
+                                </p>
+                                <h4 className="truncate text-sm font-bold text-white sm:text-base">
+                                  {booth.title}
+                                </h4>
+                                <p className="text-xs text-slate-300">
+                                  {booth.studentName} ({booth.studentNickname}) · {booth.studentClass}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startEditBooth(booth)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-[#EAB949] hover:text-[#F7D774]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>แก้ไข</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => void handleDeleteBooth(booth)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:border-rose-400 hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>ลบ</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Tab 2: Gallery & Subject Settings */}
+              {activeTab === 'settings' && (
+                <form onSubmit={(e) => void handleSaveSettings(e)} className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300">
+                        ชื่อหอศิลป์ / ชื่อนิทรรศการ (แสดงบนผนังหอศิลป์และหน้าแรก)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={settingsDraft.exhibitionTitle}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, exhibitionTitle: e.target.value })
+                        }
+                        className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300">
+                        ชื่อรายวิชา
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={settingsDraft.subjectName}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, subjectName: e.target.value })
+                        }
+                        className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300">
+                        ห้องเรียน / ระดับชั้น
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={40}
+                        value={settingsDraft.classroomLabel}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, classroomLabel: e.target.value })
+                        }
+                        className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          ป้ายบอกทางซ้าย
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={40}
+                          value={settingsDraft.leftSignLabel}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, leftSignLabel: e.target.value })
+                          }
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          ป้ายบอกทางขวา
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={40}
+                          value={settingsDraft.rightSignLabel}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, rightSignLabel: e.target.value })
+                          }
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300">
+                      คำอธิบายหน้าแรกนิทรรศการ
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      maxLength={200}
+                      value={settingsDraft.subtitle}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, subtitle: e.target.value })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#090D18] p-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex justify-end border-t border-white/10 pt-4">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EAB949] px-6 py-2 text-sm font-bold text-[#070911] hover:bg-[#F7D774] disabled:opacity-60"
+                    >
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                      <span>{saving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่านิทรรศการ'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

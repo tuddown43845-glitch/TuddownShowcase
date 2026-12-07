@@ -1,0 +1,291 @@
+{
+  "entities": {
+    "GallerySettings": {
+      "title": "GallerySettings",
+      "description": "Exhibition hall title, subject name, classroom label, and directional sign text configured by teachers.",
+      "type": "object",
+      "properties": {
+        "exhibitionTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Main exhibition banner title displayed on the gallery wall and start screen."
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Course or subject name for the student exhibition."
+        },
+        "classroomLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Classroom or cohort label such as ม.3/1."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Short exhibition description shown on the start screen."
+        },
+        "leftSignLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Text displayed on the left gallery signpost."
+        },
+        "rightSignLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Text displayed on the right gallery signpost."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the gallery settings are publicly visible."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the teacher/admin who last updated the settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "exhibitionTitle",
+        "subjectName",
+        "classroomLabel",
+        "subtitle",
+        "leftSignLabel",
+        "rightSignLabel",
+        "published",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ExhibitionBooth": {
+      "title": "ExhibitionBooth",
+      "description": "A student portfolio showcase booth placed on the 2D RPG gallery floor.",
+      "type": "object",
+      "properties": {
+        "boothCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Short booth code such as บูธ 01."
+        },
+        "slotIndex": {
+          "type": "integer",
+          "description": "Floor slot index between 0 and 11 determining map placement."
+        },
+        "auraColor": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex color of the booth luminous aura."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student project or artwork title."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Subject or project category."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Full name of the student creator."
+        },
+        "studentNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Nickname of the student creator."
+        },
+        "studentClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Student class or grade label."
+        },
+        "studentAvatar": {
+          "type": "string",
+          "enum": ["boy", "girl", "robot", "wizard"],
+          "description": "Mini pixel-vector avatar preset for the student."
+        },
+        "concept": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Short one-line concept summary."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Detailed description of the student work."
+        },
+        "tools": {
+          "type": "array",
+          "description": "Up to 8 tools or technologies used."
+        },
+        "artworkKind": {
+          "type": "string",
+          "enum": [
+            "solar-greenhouse",
+            "thai-myth-art",
+            "ai-sign-language",
+            "micro-game",
+            "eco-packaging",
+            "space-soundscape"
+          ],
+          "description": "Built-in vector artwork preset used when no custom image URL is provided."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "pattern": "^(|https://.+)$",
+          "description": "Optional HTTPS image URL for a custom project photo."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the booth is visible to gallery visitors."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total persisted heart likes count."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable UID of the teacher/admin who created the booth."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification server timestamp."
+        }
+      },
+      "required": [
+        "boothCode",
+        "slotIndex",
+        "auraColor",
+        "title",
+        "category",
+        "studentName",
+        "studentNickname",
+        "studentClass",
+        "studentAvatar",
+        "concept",
+        "description",
+        "tools",
+        "artworkKind",
+        "imageUrl",
+        "published",
+        "likesCount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BoothLike": {
+      "title": "BoothLike",
+      "description": "A verified user heart like record atomically paired with incrementing likesCount on the parent booth.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified user who liked the booth."
+        },
+        "boothId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent exhibition booth document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the like was recorded."
+        }
+      },
+      "required": ["userId", "boothId", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted teacher/admin membership record granting booth management permissions.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin teacher."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["teacher_admin"],
+          "description": "Assigned administrative role."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["userId", "role", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/gallerySettings/{settingId}": {
+      "schema": { "$ref": "#/entities/GallerySettings" },
+      "description": "Singleton gallery settings document (main) storing exhibition title, subject name, and sign text."
+    },
+    "/booths/{boothId}": {
+      "schema": { "$ref": "#/entities/ExhibitionBooth" },
+      "description": "Collection of student exhibition booths placed on the 2D RPG gallery map."
+    },
+    "/booths/{boothId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/BoothLike" },
+      "description": "Subcollection storing one verified like document per user per booth."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted admin allowlist for additional teachers managing the exhibition."
+    }
+  }
+}

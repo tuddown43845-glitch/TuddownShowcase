@@ -5,12 +5,14 @@ import type { VirtualInputState } from './GalleryCanvas';
 interface VirtualControlsProps {
   virtualInputRef: React.MutableRefObject<VirtualInputState>;
   nearbyBooth: ExhibitionBooth | null;
+  hideOnMobile?: boolean;
   onAction: () => void;
 }
 
 export function VirtualControls({
   virtualInputRef,
   nearbyBooth,
+  hideOnMobile = false,
   onAction,
 }: VirtualControlsProps) {
   const setDir = (dir: keyof VirtualInputState, pressed: boolean) => {
@@ -35,7 +37,11 @@ export function VirtualControls({
   });
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between p-4 sm:p-6">
+    <div
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 items-end justify-between p-4 sm:p-6 ${
+        hideOnMobile ? 'hidden lg:flex' : 'flex'
+      }`}
+    >
       {/* Virtual D-Pad (Bottom-Left) */}
       <div
         className="pointer-events-auto grid grid-cols-3 gap-1.5"

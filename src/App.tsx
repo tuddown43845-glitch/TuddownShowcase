@@ -8,6 +8,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
+  Compass,
   Disc3,
   Music,
   Settings,
@@ -30,6 +31,7 @@ import {
   type GallerySettings,
   type ZoneDefinition,
 } from './data/galleryData';
+import { GALLERY_TOUR_STOPS } from './data/tourGuideData';
 import {
   checkIsAdminUser,
   checkUserLikedBooth,
@@ -41,6 +43,7 @@ import { StartScreen } from './components/StartScreen';
 import {
   GalleryCanvas,
   type TeleportCommand,
+  type TourGuideTarget,
   type VirtualInputState,
 } from './components/GalleryCanvas';
 import { MiniMapHud } from './components/MiniMapHud';
@@ -48,6 +51,7 @@ import { VirtualControls } from './components/VirtualControls';
 import { PortfolioModal } from './components/PortfolioModal';
 import { TeacherAdminModal } from './components/TeacherAdminModal';
 import { MusicPlayerDrawer } from './components/MusicPlayerDrawer';
+import { TourGuideOverlay } from './components/TourGuideOverlay';
 import { AvatarSvg } from './components/AvatarSvg';
 import { soundFx } from './utils/soundFx';
 
@@ -147,10 +151,13 @@ export default function App() {
   const [cloudBooths, setCloudBooths] = useState<ExhibitionBooth[]>([]);
   const [hasCloudBooths, setHasCloudBooths] = useState(false);
 
-  // Game, Zone & Modal UI states
+  // Game, Zone, Tour Guide & Modal UI states
   const [playerPos, setPlayerPos] = useState(PLAYER_SPAWN);
   const [currentZone, setCurrentZone] = useState<ZoneDefinition>(GALLERY_ZONES[0]);
   const [teleportCommand, setTeleportCommand] = useState<TeleportCommand | null>(null);
+  const [tourGuideOpen, setTourGuideOpen] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [hasGreetedTour, setHasGreetedTour] = useState(false);
   const [nearbyBooth, setNearbyBooth] = useState<ExhibitionBooth | null>(null);
   const [activeBoothId, setActiveBoothId] = useState<string | null>(null);
   const [teacherModalOpen, setTeacherModalOpen] = useState(false);
@@ -285,6 +292,11 @@ export default function App() {
     setAvatarId(chosenAvatar);
     setCurrentZone(GALLERY_ZONES[0]);
     setGamePhase('PLAYING');
+    if (!hasGreetedTour) {
+      setTourStepIndex(0);
+      setTourGuideOpen(true);
+      setHasGreetedTour(true);
+    }
     soundFx.playOpenBooth();
   };
 
@@ -297,6 +309,47 @@ export default function App() {
     setCurrentZone(zone);
     soundFx.playWarp();
   }, []);
+
+  const handleZoneChangeFromWalk = useCallback((zone: ZoneDefinition) => {
+    setCurrentZone(zone);
+    const matchingStep = GALLERY_TOUR_STOPS.findIndex((s) => s.zoneId === zone.id);
+    if (matchingStep >= 0) {
+      setTourStepIndex(matchingStep);
+    }
+  }, []);
+
+  const handleTourStepChange = useCallback(
+    (nextIndex: number, autoWarp: boolean) => {
+      const clamped = Math.max(0, Math.min(GALLERY_TOUR_STOPS.length - 1, nextIndex));
+      setTourStepIndex(clamped);
+      const stop = GALLERY_TOUR_STOPS[clamped];
+      const targetZone = GALLERY_ZONES.find((z) => z.id === stop.zoneId);
+      if (autoWarp && targetZone) {
+        handleWarpToZone(targetZone);
+      }
+    },
+    [handleWarpToZone]
+  );
+
+  const handleTalkToGuide = useCallback(() => {
+    const idx = GALLERY_TOUR_STOPS.findIndex((s) => s.zoneId === currentZone.id);
+    setTourStepIndex(idx >= 0 ? idx : 0);
+    setTourGuideOpen(true);
+    setMusicDrawerOpen(false);
+    soundFx.playOpenBooth();
+  }, [currentZone.id]);
+
+  const tourGuideTarget = useMemo<TourGuideTarget | null>(() => {
+    if (!tourGuideOpen) return null;
+    const stop = GALLERY_TOUR_STOPS[tourStepIndex];
+    const targetZone = stop ? GALLERY_ZONES.find((z) => z.id === stop.zoneId) : null;
+    if (!targetZone) return null;
+    return {
+      x: targetZone.warpPoint.x,
+      y: targetZone.warpPoint.y,
+      color: targetZone.accent,
+    };
+  }, [tourGuideOpen, tourStepIndex]);
 
   const handleOpenBooth = useCallback(
     (booth: ExhibitionBooth) => {
@@ -407,15 +460,17 @@ export default function App() {
             visitedBoothIds={visitedBoothIds}
             virtualInputRef={virtualInputRef}
             teleportCommand={teleportCommand}
+            tourGuideTarget={tourGuideTarget}
             onNearbyBoothChange={setNearbyBooth}
-            onZoneChange={setCurrentZone}
+            onZoneChange={handleZoneChangeFromWalk}
             onOpenBooth={handleOpenBooth}
+            onTalkToGuide={handleTalkToGuide}
             onPlayerMove={setPlayerPos}
           />
 
           {/* Top HUD Overlay */}
           <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-3 p-3 sm:p-5">
-            {/* Top-Left: Player Info, Music Toggle & Teacher Controls */}
+            {/* Top-Left: Player Info, Tour Guide, Music Toggle & Teacher Controls */}
             <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/12 bg-[#0A0F1E]/90 px-3 py-2 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.85)] backdrop-blur-md">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EAB949]/40 bg-[#141C32]">
                 <AvatarSvg avatarId={avatarId} className="h-9 w-9" />
@@ -437,6 +492,27 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1 border-l border-white/10 pl-2">
+                {/* Museum Tour Guide Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tourGuideOpen) {
+                      setTourGuideOpen(false);
+                    } else {
+                      handleTalkToGuide();
+                    }
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#EAB949] ${
+                    tourGuideOpen
+                      ? 'border-[#EAB949]/70 bg-[#23203B] text-[#F7D774]'
+                      : 'border-transparent text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                  aria-label="เปิดไกด์นำชมหอศิลป์"
+                  title="ไกด์นำชมหอศิลป์ 5 โซน"
+                >
+                  <Compass className="h-4 w-4 shrink-0 text-[#EAB949]" aria-hidden="true" />
+                  <span className="hidden sm:inline">ไกด์นำชม</span>
+                </button>
                 {/* Gallery Music Player Toggle */}
                 <button
                   type="button"
@@ -566,11 +642,26 @@ export default function App() {
           <VirtualControls
             virtualInputRef={virtualInputRef}
             nearbyBooth={nearbyBooth}
+            hideOnMobile={tourGuideOpen}
             onAction={() => {
               if (nearbyBooth) {
                 handleOpenBooth(nearbyBooth);
               }
             }}
+          />
+
+          {/* Interactive RPG Museum Tour Guide Dialogue */}
+          <TourGuideOverlay
+            open={tourGuideOpen && !activeBooth && !teacherModalOpen}
+            stepIndex={tourStepIndex}
+            currentZone={currentZone}
+            settings={settings}
+            booths={visibleMapBooths}
+            visitedBoothIds={visitedBoothIds}
+            onStepChange={handleTourStepChange}
+            onWarpToZone={handleWarpToZone}
+            onOpenBooth={handleOpenBooth}
+            onClose={() => setTourGuideOpen(false)}
           />
 
           {/* RPG Portfolio Popup Modal */}

@@ -33,6 +33,12 @@ export interface TeleportCommand {
   nonce: number;
 }
 
+export interface TourGuideTarget {
+  x: number;
+  y: number;
+  color: string;
+}
+
 interface GalleryCanvasProps {
   booths: ExhibitionBooth[];
   settings: GallerySettings;
@@ -42,9 +48,11 @@ interface GalleryCanvasProps {
   visitedBoothIds: Set<string>;
   virtualInputRef: React.MutableRefObject<VirtualInputState>;
   teleportCommand: TeleportCommand | null;
+  tourGuideTarget?: TourGuideTarget | null;
   onNearbyBoothChange: (booth: ExhibitionBooth | null) => void;
   onZoneChange: (zone: ZoneDefinition) => void;
   onOpenBooth: (booth: ExhibitionBooth) => void;
+  onTalkToGuide?: () => void;
   onPlayerMove: (pos: { x: number; y: number }) => void;
 }
 
@@ -53,6 +61,8 @@ const SPRINT_SPEED = 320;
 const PLAYER_HITBOX_HALF_W = 12;
 const PLAYER_HITBOX_HALF_H = 10;
 const INTERACTION_RADIUS = 114;
+const GUIDE_NPC_POS = { x: 19.2 * TILE_SIZE, y: 15.8 * TILE_SIZE };
+const GUIDE_TALK_RADIUS = 96;
 
 interface AmbientParticle {
   x: number;
@@ -1017,6 +1027,178 @@ function drawInteractionPrompt(
   ctx.restore();
 }
 
+function drawGuideNpc(
+  ctx: CanvasRenderingContext2D,
+  now: number,
+  isNearby: boolean
+) {
+  const { x, y } = GUIDE_NPC_POS;
+  const bob = Math.sin(now * 0.0038) * 2.2;
+  const pulse = 0.5 + Math.sin(now * 0.0045) * 0.5;
+
+  ctx.save();
+  // Luminous golden curator aura circle on marble floor
+  const auraGrad = ctx.createRadialGradient(x, y + 6, 4, x, y + 6, 36 + pulse * 6);
+  auraGrad.addColorStop(0, 'rgba(234,185,73,0.42)');
+  auraGrad.addColorStop(1, 'rgba(234,185,73,0)');
+  ctx.fillStyle = auraGrad;
+  ctx.beginPath();
+  ctx.arc(x, y + 6, 38 + pulse * 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Floor ring
+  ctx.strokeStyle = isNearby ? 'rgba(247,215,116,0.95)' : 'rgba(234,185,73,0.5)';
+  ctx.lineWidth = isNearby ? 2 : 1.2;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11, 20, 9, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11, 13, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Royal Curator Violet-Gold Cloak
+  ctx.fillStyle = '#312E81';
+  ctx.strokeStyle = '#EAB949';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(x - 11, y - 10 + bob, 22, 20, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  // Golden Scarf & Star Brooch
+  ctx.fillStyle = '#F7D774';
+  ctx.beginPath();
+  ctx.arc(x, y - 4 + bob, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hair Back
+  ctx.fillStyle = '#1E1B4B';
+  ctx.beginPath();
+  ctx.arc(x, y - 19 + bob, 11.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Face
+  ctx.fillStyle = '#FDE2C8';
+  ctx.beginPath();
+  ctx.arc(x, y - 18 + bob, 9.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hair Bangs & Golden Star Hairpin
+  ctx.fillStyle = '#312E81';
+  ctx.beginPath();
+  ctx.arc(x, y - 22 + bob, 9.8, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.fill();
+
+  ctx.fillStyle = '#EAB949';
+  ctx.beginPath();
+  ctx.arc(x + 7, y - 24 + bob, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes & smile
+  ctx.fillStyle = '#1E1B4B';
+  ctx.fillRect(x - 4, y - 18 + bob, 2.2, 2.8);
+  ctx.fillRect(x + 2, y - 18 + bob, 2.2, 2.8);
+
+  // Floating golden guide star lantern beside right hand
+  const starY = y - 14 + Math.sin(now * 0.006) * 4;
+  ctx.fillStyle = '#F7D774';
+  ctx.beginPath();
+  ctx.arc(x + 17, starY, 3.8 + pulse * 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Floating Nameplate
+  const label = 'ไกด์ลูมิน่า · นำชมหอศิลป์';
+  ctx.font = '700 11px "IBM Plex Sans Thai", sans-serif';
+  const tw = ctx.measureText(label).width;
+  const px = x - (tw + 16) / 2;
+  const py = y - 48 + bob;
+  ctx.fillStyle = 'rgba(10, 15, 32, 0.92)';
+  ctx.strokeStyle = isNearby ? '#F7D774' : 'rgba(234,185,73,0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(px, py, tw + 16, 20, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#F7D774';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, py + 10);
+
+  // Interaction prompt when player is nearby
+  if (isNearby) {
+    const promptText = 'กด [Spacebar] หรือ [แตะที่ไกด์] เพื่อฟังแนะนำสถานที่';
+    ctx.font = '600 11.5px "IBM Plex Sans Thai", sans-serif';
+    const ptw = ctx.measureText(promptText).width;
+    const bx = x - (ptw + 22) / 2;
+    const by = py - 30 + Math.sin(now * 0.006) * 2.5;
+    ctx.fillStyle = 'rgba(13, 21, 44, 0.95)';
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, ptw + 22, 24, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillText(promptText, x, by + 12);
+  }
+  ctx.restore();
+}
+
+function drawTourCompassIndicator(
+  ctx: CanvasRenderingContext2D,
+  playerX: number,
+  playerY: number,
+  target: TourGuideTarget,
+  now: number
+) {
+  const dx = target.x - playerX;
+  const dy = target.y - playerY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 155) return;
+
+  const angle = Math.atan2(dy, dx);
+  const pulse = 0.65 + Math.sin(now * 0.006) * 0.35;
+
+  // 1. Directional golden chevron orbiting smoothly around player feet
+  const orbitR = 40;
+  const tipX = playerX + Math.cos(angle) * orbitR;
+  const tipY = playerY + 6 + Math.sin(angle) * (orbitR * 0.72);
+
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(angle);
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = target.color;
+  ctx.strokeStyle = '#070911';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-5, -6);
+  ctx.lineTo(-2, 0);
+  ctx.lineTo(-5, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Glowing destination beacon ring at the target tour stop
+  ctx.save();
+  const ringR = 16 + ((now * 0.025) % 24);
+  const ringAlpha = Math.max(0, 1 - ((now * 0.025) % 24) / 24) * 0.65;
+  ctx.strokeStyle = target.color;
+  ctx.globalAlpha = ringAlpha;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(target.x, target.y, ringR, ringR * 0.62, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function GalleryCanvas({
   booths,
   settings,
@@ -1026,9 +1208,11 @@ export function GalleryCanvas({
   visitedBoothIds,
   virtualInputRef,
   teleportCommand,
+  tourGuideTarget,
   onNearbyBoothChange,
   onZoneChange,
   onOpenBooth,
+  onTalkToGuide,
   onPlayerMove,
 }: GalleryCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1058,6 +1242,7 @@ export function GalleryCanvas({
   const keysRef = useRef<Record<string, boolean>>({});
   const cameraRef = useRef({ offsetX: 0, offsetY: 0, initialized: false });
   const nearbyBoothRef = useRef<ExhibitionBooth | null>(null);
+  const nearGuideRef = useRef(false);
 
   const propsRef = useRef({
     booths,
@@ -1068,9 +1253,11 @@ export function GalleryCanvas({
     avatarId,
     paused,
     visitedBoothIds,
+    tourGuideTarget,
     onNearbyBoothChange,
     onZoneChange,
     onOpenBooth,
+    onTalkToGuide,
     onPlayerMove,
   });
   propsRef.current = {
@@ -1082,9 +1269,11 @@ export function GalleryCanvas({
     avatarId,
     paused,
     visitedBoothIds,
+    tourGuideTarget,
     onNearbyBoothChange,
     onZoneChange,
     onOpenBooth,
+    onTalkToGuide,
     onPlayerMove,
   };
 
@@ -1128,6 +1317,8 @@ export function GalleryCanvas({
       if (key === ' ' || key === 'enter') {
         if (nearbyBoothRef.current) {
           propsRef.current.onOpenBooth(nearbyBoothRef.current);
+        } else if (nearGuideRef.current && propsRef.current.onTalkToGuide) {
+          propsRef.current.onTalkToGuide();
         }
         return;
       }
@@ -1298,6 +1489,9 @@ export function GalleryCanvas({
         propsRef.current.onNearbyBoothChange(closestBooth);
       }
 
+      const guideDist = Math.hypot(player.x - GUIDE_NPC_POS.x, player.y - GUIDE_NPC_POS.y);
+      nearGuideRef.current = !closestBooth && guideDist <= GUIDE_TALK_RADIUS;
+
       // Smooth Lerp Camera Tracking across the 2016x1344 world
       let targetCamX = 0;
       let targetCamY = 0;
@@ -1361,6 +1555,11 @@ export function GalleryCanvas({
       }
 
       drawList.push({
+        sortY: GUIDE_NPC_POS.y + 12,
+        draw: () => drawGuideNpc(ctx, now, nearGuideRef.current && !isPaused),
+      });
+
+      drawList.push({
         sortY: player.y + 12,
         draw: () =>
           drawPlayerCharacter(
@@ -1379,6 +1578,17 @@ export function GalleryCanvas({
       drawList.sort((a, b) => a.sortY - b.sortY);
       for (const item of drawList) {
         item.draw();
+      }
+
+      // 2.5 Golden Guiding Compass Indicator toward active Tour Stop
+      if (propsRef.current.tourGuideTarget && !isPaused) {
+        drawTourCompassIndicator(
+          ctx,
+          player.x,
+          player.y,
+          propsRef.current.tourGuideTarget,
+          now
+        );
       }
 
       // 3. Ambient zone fireflies / code sparks / starlight motes
@@ -1421,6 +1631,15 @@ export function GalleryCanvas({
     const rect = canvasRef.current.getBoundingClientRect();
     const clickX = event.clientX - rect.left - cameraRef.current.offsetX;
     const clickY = event.clientY - rect.top - cameraRef.current.offsetY;
+
+    // Check direct tap on Curator Guide NPC
+    if (
+      onTalkToGuide &&
+      Math.hypot(clickX - GUIDE_NPC_POS.x, clickY - (GUIDE_NPC_POS.y - 12)) <= 36
+    ) {
+      onTalkToGuide();
+      return;
+    }
 
     for (const booth of booths) {
       const bx = booth.tileX * TILE_SIZE - 16;

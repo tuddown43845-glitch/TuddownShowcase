@@ -41,6 +41,19 @@
           "maxLength": 40,
           "description": "Text displayed on the right gallery signpost."
         },
+        "bgmTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional default background music track title set by teacher."
+        },
+        "bgmUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "pattern": "^(|https://.+)$",
+          "description": "Optional HTTPS audio or YouTube URL for gallery background music."
+        },
         "published": {
           "type": "boolean",
           "description": "Whether the gallery settings are publicly visible."

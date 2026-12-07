@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
-import { Award, Settings, UserCog, Volume2, VolumeX } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import {
+  Award,
+  Disc3,
+  Music,
+  Settings,
+  UserCog,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  auth,
+  browserPopupRedirectResolver,
+  googleProvider,
+} from './firebase';
 import {
   DEFAULT_GALLERY_SETTINGS,
   EXHIBITION_BOOTHS,
@@ -30,10 +47,81 @@ import { MiniMapHud } from './components/MiniMapHud';
 import { VirtualControls } from './components/VirtualControls';
 import { PortfolioModal } from './components/PortfolioModal';
 import { TeacherAdminModal } from './components/TeacherAdminModal';
+import { MusicPlayerDrawer } from './components/MusicPlayerDrawer';
 import { AvatarSvg } from './components/AvatarSvg';
 import { soundFx } from './utils/soundFx';
 
 type GamePhase = 'TITLE_MENU' | 'PLAYING';
+
+interface AuthErrorState {
+  message: string;
+  code: string;
+  suggestNewTab: boolean;
+}
+
+function formatFirebaseAuthError(err: unknown): AuthErrorState {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? 'auth/unknown')
+      : 'auth/unknown';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/popup-blocked':
+      return {
+        code,
+        message:
+          'เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณากดอนุญาตป๊อปอัป หรือกดปุ่มด้านล่างเพื่อเปิดเว็บในแท็บใหม่',
+        suggestNewTab: true,
+      };
+    case 'auth/popup-closed-by-user':
+      return {
+        code,
+        message:
+          'หน้าต่างเข้าสู่ระบบ Google ถูกปิดก่อนเสร็จสิ้น หากหน้าต่างไม่โหลดในหน้าตัวอย่าง กรุณาเปิดเว็บในแท็บใหม่แล้วลองอีกครั้ง',
+        suggestNewTab: true,
+      };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        message: 'มีหน้าต่างเข้าสู่ระบบเปิดซ้อนอยู่ กรุณารอสักครู่แล้วกดเข้าสู่ระบบอีกครั้ง',
+        suggestNewTab: false,
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        message: `โดเมนปัจจุบัน (${host}) ยังไม่ได้รับอนุญาตให้เข้าสู่ระบบ กรุณาเปิดผ่านลิงก์แอปหลักในแท็บใหม่`,
+        suggestNewTab: true,
+      };
+    case 'auth/operation-not-supported-in-this-environment':
+      return {
+        code,
+        message:
+          'เบราว์เซอร์จำกัดการเข้าสู่ระบบภายในหน้าต่างฝัง (iframe) กรุณากดเปิดเว็บในแท็บใหม่เพื่อเข้าสู่ระบบด้วย Google',
+        suggestNewTab: true,
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        message: 'เชื่อมต่อเครือข่ายไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง',
+        suggestNewTab: false,
+      };
+    case 'auth/internal-error':
+      return {
+        code,
+        message:
+          'เบราว์เซอร์อาจบล็อกคุกกี้บุคคลที่สามขณะเปิดหน้าต่าง Google ในหน้าตัวอย่าง กรุณากดเปิดเว็บในแท็บใหม่เพื่อเข้าสู่ระบบ',
+        suggestNewTab: true,
+      };
+    default:
+      return {
+        code,
+        message:
+          'ไม่สามารถเปิดหน้าต่างเข้าสู่ระบบ Google ได้ กรุณาลองกดอีกครั้งหรือเปิดเว็บในแท็บใหม่',
+        suggestNewTab: true,
+      };
+  }
+}
 
 export default function App() {
   const [gamePhase, setGamePhase] = useState<GamePhase>('TITLE_MENU');
@@ -41,10 +129,18 @@ export default function App() {
   const [avatarId, setAvatarId] = useState<AvatarId>('wizard');
   const [isMuted, setIsMuted] = useState(false);
 
+  // Music Player Drawer state (persistent across Start Screen & Gallery)
+  const [musicDrawerOpen, setMusicDrawerOpen] = useState(false);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [activeTrackTitle, setActiveTrackTitle] = useState('Starlight Atrium');
+
   // Firebase Auth & Role state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [adminChecking, setAdminChecking] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<AuthErrorState | null>(null);
 
   // Live Gallery Settings & Booths synced with Firestore
   const [settings, setSettings] = useState<GallerySettings>(DEFAULT_GALLERY_SETTINGS);
@@ -86,10 +182,15 @@ export default function App() {
       setAuthReady(true);
       if (!currentUser) {
         setIsAdmin(false);
+        setAdminChecking(false);
         setLikedCloudBoothIds(new Set());
         return;
       }
-      void checkIsAdminUser(currentUser).then(setIsAdmin);
+      setAuthError(null);
+      setAdminChecking(true);
+      void checkIsAdminUser(currentUser)
+        .then(setIsAdmin)
+        .finally(() => setAdminChecking(false));
     });
     return unsub;
   }, []);
@@ -153,19 +254,30 @@ export default function App() {
   }, [activeBooth, user, likedCloudBoothIds]);
 
   const handleSignInGoogle = useCallback(async () => {
+    setSigningIn(true);
+    setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err) {
-      console.error('Google Sign-In cancelled or failed:', err);
+      console.error('Google Sign-In failed:', err);
+      setAuthError(formatFirebaseAuthError(err));
+    } finally {
+      setSigningIn(false);
     }
   }, []);
 
   const handleSignOut = useCallback(async () => {
+    setAuthError(null);
     try {
       await signOut(auth);
     } catch (err) {
       console.error('Sign-Out failed:', err);
     }
+  }, []);
+
+  const handleMusicPlayingChange = useCallback((playing: boolean, title: string) => {
+    setMusicPlaying(playing);
+    setActiveTrackTitle(title);
   }, []);
 
   const handleEnterGallery = (chosenName: string, chosenAvatar: AvatarId) => {
@@ -190,6 +302,7 @@ export default function App() {
     (booth: ExhibitionBooth) => {
       virtualInputRef.current = { up: false, down: false, left: false, right: false };
       setActiveBoothId(booth.id);
+      setMusicDrawerOpen(false);
       soundFx.playOpenBooth();
 
       setVisitedBoothIds((prev) => {
@@ -257,6 +370,8 @@ export default function App() {
   const handleOpenTeacherModal = () => {
     virtualInputRef.current = { up: false, down: false, left: false, right: false };
     setActiveBoothId(null);
+    setMusicDrawerOpen(false);
+    setAuthError(null);
     setTeacherModalOpen(true);
   };
 
@@ -274,6 +389,9 @@ export default function App() {
           booths={visibleMapBooths}
           initialName={playerName === 'ผู้เข้าชม' ? '' : playerName}
           initialAvatar={avatarId}
+          musicPlaying={musicPlaying}
+          activeTrackTitle={activeTrackTitle}
+          onToggleMusicDrawer={() => setMusicDrawerOpen((prev) => !prev)}
           onEnterGallery={handleEnterGallery}
           onOpenTeacherPanel={handleOpenTeacherModal}
         />
@@ -297,7 +415,7 @@ export default function App() {
 
           {/* Top HUD Overlay */}
           <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-3 p-3 sm:p-5">
-            {/* Top-Left: Player Info & Teacher / Utility Controls */}
+            {/* Top-Left: Player Info, Music Toggle & Teacher Controls */}
             <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/12 bg-[#0A0F1E]/90 px-3 py-2 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.85)] backdrop-blur-md">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EAB949]/40 bg-[#141C32]">
                 <AvatarSvg avatarId={avatarId} className="h-9 w-9" />
@@ -319,12 +437,36 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1 border-l border-white/10 pl-2">
+                {/* Gallery Music Player Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setMusicDrawerOpen((prev) => !prev)}
+                  className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#EAB949] ${
+                    musicPlaying || musicDrawerOpen
+                      ? 'border-[#38BDF8]/55 bg-[#12223C] text-[#7DD3FC]'
+                      : 'border-transparent text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                  aria-label="เปิดเครื่องเล่นเพลงและใส่เพลงฟังเอง"
+                  title={musicPlaying ? `กำลังเล่น: ${activeTrackTitle}` : 'เปิดเพลง / ใส่เพลงฟังเอง'}
+                >
+                  {musicPlaying ? (
+                    <Disc3
+                      className="h-4 w-4 shrink-0 animate-spin"
+                      style={{ animationDuration: '5s' }}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Music className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">เพลง</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handleToggleMute}
                   className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#EAB949]"
                   aria-label={isMuted ? 'เปิดเสียงเอฟเฟกต์' : 'ปิดเสียงเอฟเฟกต์'}
-                  title={isMuted ? 'เปิดเสียง' : 'ปิดเสียง'}
+                  title={isMuted ? 'เปิดเสียงเอฟเฟกต์' : 'ปิดเสียงเอฟเฟกต์'}
                 >
                   {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
@@ -363,7 +505,7 @@ export default function App() {
 
           {/* Floating Chic Top-Center Zone Nameplate (desktop/tablet) */}
           {!activeBooth && !teacherModalOpen && (
-            <div className="pointer-events-none fixed top-4 left-1/2 z-30 hidden -translate-x-1/2 md:block">
+            <div className="pointer-events-none fixed top-4 left-1/2 z-30 hidden -translate-x-1/2 lg:block">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={currentZone.id}
@@ -437,6 +579,8 @@ export default function App() {
             likesCount={activeLikesCount}
             hasLiked={activeBooth ? likedCloudBoothIds.has(activeBooth.id) : false}
             isSignedIn={Boolean(user?.emailVerified)}
+            signingIn={signingIn}
+            authError={authError}
             likeLoading={likeLoading}
             onLike={handleLikeBooth}
             onSignInForLike={handleSignInGoogle}
@@ -445,12 +589,23 @@ export default function App() {
         </div>
       )}
 
+      {/* Persistent Gallery Music Player Drawer (plays uninterrupted across screens) */}
+      <MusicPlayerDrawer
+        open={musicDrawerOpen}
+        settings={settings}
+        currentZoneId={currentZone.id}
+        onClose={() => setMusicDrawerOpen(false)}
+        onPlayingStateChange={handleMusicPlayingChange}
+      />
+
       {/* Teacher Management Modal (accessible from both Start Screen and In-Game HUD) */}
       <TeacherAdminModal
         open={teacherModalOpen}
         user={user}
         isAdmin={isAdmin}
-        authLoading={!authReady}
+        authLoading={!authReady || adminChecking}
+        signingIn={signingIn}
+        authError={authError}
         settings={settings}
         booths={managementBooths}
         hasCloudBooths={hasCloudBooths}

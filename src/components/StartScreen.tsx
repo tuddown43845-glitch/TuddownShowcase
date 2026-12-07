@@ -2,9 +2,11 @@ import { useState } from 'react';
 import {
   Compass,
   Cpu,
+  Disc3,
   Gamepad2,
   Keyboard,
   Leaf,
+  Music,
   Music2,
   Palette,
   Settings,
@@ -26,6 +28,9 @@ interface StartScreenProps {
   booths: ExhibitionBooth[];
   initialName: string;
   initialAvatar: AvatarId;
+  musicPlaying: boolean;
+  activeTrackTitle: string;
+  onToggleMusicDrawer: () => void;
   onEnterGallery: (playerName: string, avatarId: AvatarId) => void;
   onOpenTeacherPanel: () => void;
 }
@@ -49,6 +54,9 @@ export function StartScreen({
   booths,
   initialName,
   initialAvatar,
+  musicPlaying,
+  activeTrackTitle,
+  onToggleMusicDrawer,
   onEnterGallery,
   onOpenTeacherPanel,
 }: StartScreenProps) {
@@ -85,7 +93,32 @@ export function StartScreen({
         }}
       />
 
-      <div className="relative w-full max-w-5xl overflow-hidden rounded-3xl border border-[#EAB949]/25 bg-[#0C1120]/92 shadow-[0_32px_100px_-28px_rgba(0,0,0,0.92)] backdrop-blur-xl">
+      {/* Floating Music Player Trigger on Start Screen */}
+      <button
+        type="button"
+        onClick={onToggleMusicDrawer}
+        className={`fixed top-4 left-4 z-30 inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors focus-visible:outline-2 focus-visible:outline-[#EAB949] sm:top-5 sm:left-5 ${
+          musicPlaying
+            ? 'border-[#EAB949]/65 bg-[#19223B]/95 text-[#F7D774]'
+            : 'border-white/15 bg-[#0C1223]/90 text-slate-200 hover:border-[#EAB949]/60 hover:text-white'
+        }`}
+        title="เปิดเครื่องเล่นเพลงและใส่เพลงฟังเอง"
+      >
+        {musicPlaying ? (
+          <Disc3
+            className="h-4 w-4 shrink-0 animate-spin text-[#EAB949]"
+            style={{ animationDuration: '5s' }}
+            aria-hidden="true"
+          />
+        ) : (
+          <Music className="h-4 w-4 shrink-0 text-[#EAB949]" aria-hidden="true" />
+        )}
+        <span className="max-w-[140px] truncate">
+          {musicPlaying ? activeTrackTitle : 'เปิดเพลง / ใส่เพลง'}
+        </span>
+      </button>
+
+      <div className="relative mt-10 w-full max-w-5xl overflow-hidden rounded-3xl border border-[#EAB949]/25 bg-[#0C1120]/92 shadow-[0_32px_100px_-28px_rgba(0,0,0,0.92)] backdrop-blur-xl sm:mt-0">
         {/* Top delicate gilded hairline */}
         <div
           aria-hidden="true"

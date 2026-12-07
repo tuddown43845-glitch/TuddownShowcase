@@ -30,6 +30,8 @@ export interface GallerySettings {
   subtitle: string;
   leftSignLabel: string;
   rightSignLabel: string;
+  bgmTitle?: string;
+  bgmUrl?: string;
   published: boolean;
 }
 
@@ -206,6 +208,8 @@ export const DEFAULT_GALLERY_SETTINGS: GallerySettings = {
     'เดินสำรวจหอศิลป์แฟนตาซีทั้ง 4 โซน ตั้งแต่ห้องแล็บโค้ด สวนเรือนกระจก แกลเลอรีศิลปะ จนถึงเลานจ์เสียงแห่งจักรวาล',
   leftSignLabel: 'โซนซ้าย · โค้ด & หอศิลป์',
   rightSignLabel: 'โซนขวา · เรือนกระจก & ดนตรี',
+  bgmTitle: '',
+  bgmUrl: '',
   published: true,
 };
 

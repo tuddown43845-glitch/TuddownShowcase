@@ -1109,6 +1109,16 @@ export function GalleryCanvas({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (propsRef.current.paused) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const key = e.key.toLowerCase();
       if (
         ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' '].includes(key)

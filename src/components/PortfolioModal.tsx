@@ -10,6 +10,8 @@ interface PortfolioModalProps {
   likesCount: number;
   hasLiked: boolean;
   isSignedIn: boolean;
+  signingIn: boolean;
+  authError: { message: string; code: string; suggestNewTab: boolean } | null;
   likeLoading: boolean;
   onLike: (booth: ExhibitionBooth) => Promise<void>;
   onSignInForLike: () => Promise<void>;
@@ -25,6 +27,8 @@ export function PortfolioModal({
   likesCount,
   hasLiked,
   isSignedIn,
+  signingIn,
+  authError,
   likeLoading,
   onLike,
   onSignInForLike,
@@ -171,7 +175,7 @@ export function PortfolioModal({
 
                   <button
                     type="button"
-                    disabled={likeLoading || (Boolean(booth.isFromCloud) && hasLiked)}
+                    disabled={likeLoading || signingIn || (Boolean(booth.isFromCloud) && hasLiked)}
                     onClick={() => void handleHeartClick()}
                     className={`inline-flex min-h-[46px] items-center gap-2.5 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FB7185] ${
                       booth.isFromCloud && hasLiked
@@ -182,7 +186,7 @@ export function PortfolioModal({
                     {booth.isFromCloud && !isSignedIn ? (
                       <>
                         <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>ล็อกอินเพื่อมอบหัวใจ</span>
+                        <span>{signingIn ? 'กำลังเข้าสู่ระบบ...' : 'ล็อกอินเพื่อมอบหัวใจ'}</span>
                       </>
                     ) : booth.isFromCloud && hasLiked ? (
                       <>
@@ -201,6 +205,22 @@ export function PortfolioModal({
                   </button>
                 </div>
               </div>
+
+              {booth.isFromCloud && !isSignedIn && authError && (
+                <div className="mt-4 rounded-xl border border-rose-500/35 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-100">
+                  <p>{authError.message}</p>
+                  {authError.suggestNewTab && (
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-block font-semibold text-[#F7D774] underline underline-offset-2"
+                    >
+                      เปิดเว็บในแท็บใหม่เพื่อเข้าสู่ระบบ
+                    </a>
+                  )}
+                </div>
+              )}
 
               {/* Concept & Details */}
               <div className="mt-5 space-y-3">

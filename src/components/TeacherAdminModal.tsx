@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   Database,
+  ExternalLink,
+  Loader2,
   LogIn,
   LogOut,
+  Music,
   Pencil,
   Plus,
   Save,
@@ -36,6 +40,8 @@ interface TeacherAdminModalProps {
   user: User | null;
   isAdmin: boolean;
   authLoading: boolean;
+  signingIn: boolean;
+  authError: { message: string; code: string; suggestNewTab: boolean } | null;
   settings: GallerySettings;
   booths: ExhibitionBooth[];
   hasCloudBooths: boolean;
@@ -79,6 +85,8 @@ export function TeacherAdminModal({
   user,
   isAdmin,
   authLoading,
+  signingIn,
+  authError,
   settings,
   booths,
   hasCloudBooths,
@@ -253,14 +261,28 @@ export function TeacherAdminModal({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const rawBgmUrl = (settingsDraft.bgmUrl ?? '').trim();
+    if (rawBgmUrl && !/^https:\/\/.+/.test(rawBgmUrl)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'ลิงก์เพลงประกอบต้องขึ้นต้นด้วย https:// เท่านั้น (เช่น ลิงก์ YouTube หรือไฟล์ .mp3)',
+      });
+      return;
+    }
+
     setSaving(true);
     setStatusMessage(null);
     try {
-      await saveGallerySettings(settingsDraft, user.uid);
-      onSettingsSaved(settingsDraft);
+      const normalizedDraft: GallerySettings = {
+        ...settingsDraft,
+        bgmTitle: (settingsDraft.bgmTitle ?? '').trim(),
+        bgmUrl: rawBgmUrl,
+      };
+      await saveGallerySettings(normalizedDraft, user.uid);
+      onSettingsSaved(normalizedDraft);
       setStatusMessage({
         type: 'success',
-        text: 'อัปเดตชื่อนิทรรศการ ชื่อวิชา และป้ายบอกทางเรียบร้อยแล้ว',
+        text: 'อัปเดตชื่อนิทรรศการ ชื่อวิชา ป้ายบอกทาง และเพลงประกอบเรียบร้อยแล้ว',
       });
     } catch (err) {
       setStatusMessage({
@@ -320,21 +342,71 @@ export function TeacherAdminModal({
           {authLoading ? (
             <div className="py-16 text-center text-sm text-slate-400">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
           ) : !user ? (
-            <div className="mx-auto max-w-md py-10 text-center">
+            <div className="mx-auto max-w-md py-8 text-center">
               <Settings className="mx-auto h-11 w-11 text-[#EAB949]" aria-hidden="true" />
               <h3 className="mt-4 text-lg font-bold text-white">เข้าสู่ระบบสำหรับครูผู้ดูแลนิทรรศการ</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-300">
                 เข้าสู่ระบบด้วยบัญชี Google เพื่อแก้ไขชื่อวิชา ชื่อนิทรรศการ เพิ่ม/ลบผลงานนักเรียน
-                และบันทึกข้อมูลออนไลน์ให้ผู้เข้าชมทุกคนเห็นตรงกันแบบเรียลไทม์
+                ตั้งค่าเพลงประกอบ และบันทึกข้อมูลออนไลน์แบบเรียลไทม์
               </p>
+
               <button
                 type="button"
+                disabled={signingIn}
                 onClick={() => void onSignInGoogle()}
-                className="mt-6 inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-[#EAB949] px-6 py-2.5 text-sm font-bold text-[#070911] hover:bg-[#F7D774]"
+                className="mt-6 inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-xl bg-[#EAB949] px-6 py-2.5 text-sm font-bold text-[#070911] transition-colors hover:bg-[#F7D774] disabled:opacity-65"
               >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                <span>เข้าสู่ระบบด้วย Google</span>
+                {signingIn ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>กำลังเปิดหน้าต่างเข้าสู่ระบบ Google...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
+                    <span>เข้าสู่ระบบด้วย Google</span>
+                  </>
+                )}
               </button>
+
+              {authError && (
+                <div className="mt-5 rounded-xl border border-rose-500/40 bg-rose-950/45 p-4 text-left text-xs leading-relaxed text-rose-100">
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-rose-200">{authError.message}</p>
+                      <p className="mt-1 font-mono text-[11px] text-rose-300/80">
+                        รหัสข้อผิดพลาด: {authError.code}
+                      </p>
+                      {authError.suggestNewTab && (
+                        <a
+                          href={typeof window !== 'undefined' ? window.location.href : '#'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#EAB949]/60 bg-[#1B2238] px-3.5 py-1.5 text-xs font-semibold text-[#F7D774] transition-colors hover:border-[#EAB949] hover:bg-[#252E4A]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>เปิดเว็บในแท็บใหม่เพื่อเข้าสู่ระบบ</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!authError && (
+                <p className="mt-4 text-xs text-slate-400">
+                  หากกดแล้วหน้าต่าง Google ไม่เด้งขึ้น (เพราะเบราว์เซอร์บล็อกป๊อปอัปในหน้าตัวอย่าง){' '}
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[#7DD3FC] underline underline-offset-2 hover:text-white"
+                  >
+                    คลิกเปิดเว็บในแท็บเต็มที่นี่
+                  </a>
+                </p>
+              )}
             </div>
           ) : !isAdmin ? (
             <div className="mx-auto max-w-md py-10 text-center">
@@ -910,6 +982,50 @@ export function TeacherAdminModal({
                       }
                       className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#090D18] p-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
                     />
+                  </div>
+
+                  {/* Gallery Background Music Configuration */}
+                  <div className="rounded-xl border border-white/10 bg-[#10172B] p-4">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#F7D774]">
+                      <Music className="h-4 w-4" aria-hidden="true" />
+                      <span>เพลงประกอบนิทรรศการ (ไม่บังคับ)</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      วางลิงก์ YouTube (เช่น https://youtu.be/...) หรือลิงก์ไฟล์ .mp3 แบบ https://
+                      เพื่อให้แสดงเป็นเพลงแนะนำสำหรับผู้เข้าชมทุกคนในเครื่องเล่นเพลง
+                    </p>
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          ชื่อเพลงประกอบ
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={settingsDraft.bgmTitle ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, bgmTitle: e.target.value })
+                          }
+                          placeholder="เช่น Lo-Fi สำหรับเดินชมหอศิลป์"
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          ลิงก์เพลง YouTube หรือไฟล์เสียง (https://)
+                        </label>
+                        <input
+                          type="url"
+                          maxLength={500}
+                          value={settingsDraft.bgmUrl ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft({ ...settingsDraft, bgmUrl: e.target.value })
+                          }
+                          placeholder="https://www.youtube.com/watch?v=..."
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex justify-end border-t border-white/10 pt-4">

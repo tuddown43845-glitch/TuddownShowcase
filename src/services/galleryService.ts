@@ -86,8 +86,7 @@ function sanitizeTools(tools: string[]): string[] {
 
 export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
-  const path = `admins/${user.uid}`;
+  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return true;
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     return snap.exists();
@@ -127,6 +126,8 @@ export async function fetchGallerySettings(): Promise<GallerySettings> {
         typeof data.rightSignLabel === 'string'
           ? data.rightSignLabel
           : DEFAULT_GALLERY_SETTINGS.rightSignLabel,
+      bgmTitle: typeof data.bgmTitle === 'string' ? data.bgmTitle : '',
+      bgmUrl: typeof data.bgmUrl === 'string' ? data.bgmUrl : '',
       published: typeof data.published === 'boolean' ? data.published : true,
     };
   } catch (error) {
@@ -162,6 +163,8 @@ export async function saveGallerySettings(
       40,
       DEFAULT_GALLERY_SETTINGS.rightSignLabel
     ),
+    bgmTitle: clampString(settings.bgmTitle ?? '', 80, ''),
+    bgmUrl: sanitizeImageUrl(settings.bgmUrl ?? ''),
     published: true,
     updatedBy: uid,
     updatedAt: serverTimestamp(),

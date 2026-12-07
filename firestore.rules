@@ -59,6 +59,8 @@ service cloud.firestore {
           'subtitle',
           'leftSignLabel',
           'rightSignLabel',
+          'bgmTitle',
+          'bgmUrl',
           'published',
           'updatedBy',
           'updatedAt'
@@ -69,6 +71,8 @@ service cloud.firestore {
         && data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 200
         && data.leftSignLabel is string && data.leftSignLabel.size() >= 1 && data.leftSignLabel.size() <= 40
         && data.rightSignLabel is string && data.rightSignLabel.size() >= 1 && data.rightSignLabel.size() <= 40
+        && (!('bgmTitle' in data) || (data.bgmTitle is string && data.bgmTitle.size() <= 80))
+        && (!('bgmUrl' in data) || (data.bgmUrl is string && data.bgmUrl.size() <= 500 && data.bgmUrl.matches('^(|https://.+)$')))
         && data.published is bool
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
@@ -197,6 +201,8 @@ service cloud.firestore {
           'subtitle',
           'leftSignLabel',
           'rightSignLabel',
+          'bgmTitle',
+          'bgmUrl',
           'published',
           'updatedBy',
           'updatedAt'

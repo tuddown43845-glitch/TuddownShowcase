@@ -12,6 +12,14 @@ export type ArtworkKind =
   | 'eco-packaging'
   | 'space-soundscape';
 
+export type BoothMediaType =
+  | 'artwork'
+  | 'image'
+  | 'infographic'
+  | 'video'
+  | 'website'
+  | 'document';
+
 export interface ZoneDefinition {
   id: ZoneId;
   nameTh: string;
@@ -105,6 +113,9 @@ export interface ExhibitionBooth {
   tools: string[];
   artworkKind: ArtworkKind;
   imageUrl: string;
+  mediaType?: BoothMediaType;
+  mediaUrl?: string;
+  externalLink?: string;
   published: boolean;
   initialLikes: number;
   createdBy?: string;
@@ -244,6 +255,50 @@ export const ARTWORK_KIND_LABELS: Record<ArtworkKind, string> = {
   'eco-packaging': 'นวัตกรรม / ออกแบบบรรจุภัณฑ์',
   'space-soundscape': 'สื่อสร้างสรรค์ / ดนตรีและอวกาศ',
 };
+
+export const MEDIA_TYPE_OPTIONS: {
+  value: BoothMediaType;
+  label: string;
+  shortLabel: string;
+  placeholder: string;
+}[] = [
+  {
+    value: 'image',
+    label: 'ภาพถ่าย / ภาพผลงาน (PNG, JPG, Google Drive)',
+    shortLabel: 'ภาพผลงาน',
+    placeholder: 'วางลิงก์รูปภาพ หรือลิงก์ Google Drive (แชร์สาธารณะ)',
+  },
+  {
+    value: 'infographic',
+    label: 'อินโฟกราฟิก / โปสเตอร์ / Canva',
+    shortLabel: 'อินโฟกราฟิก',
+    placeholder: 'วางลิงก์ภาพอินโฟกราฟิก, Google Drive หรือลิงก์ Canva',
+  },
+  {
+    value: 'video',
+    label: 'วิดีโอผลงาน (YouTube, Google Drive, MP4)',
+    shortLabel: 'วิดีโอ',
+    placeholder: 'วางลิงก์ YouTube, Google Drive Video หรือไฟล์ .mp4',
+  },
+  {
+    value: 'website',
+    label: 'เว็บไซต์ / เว็บแอป / เกม Scratch',
+    shortLabel: 'เว็บไซต์',
+    placeholder: 'วางลิงก์เว็บไซต์ เช่น https://...vercel.app หรือ Scratch',
+  },
+  {
+    value: 'document',
+    label: 'สไลด์นำเสนอ / PDF / เอกสาร',
+    shortLabel: 'เอกสาร / สไลด์',
+    placeholder: 'วางลิงก์ Google Slides, Google Drive PDF หรือไฟล์ .pdf',
+  },
+  {
+    value: 'artwork',
+    label: 'ใช้ภาพเวกเตอร์ในตัว (ไม่ต้องวางลิงก์)',
+    shortLabel: 'ภาพเวกเตอร์',
+    placeholder: 'เว้นว่างไว้เพื่อแสดงภาพเวกเตอร์ในตัวของระบบ',
+  },
+];
 
 export const AURA_COLOR_OPTIONS = [
   { hex: '#38BDF8', label: 'ฟ้าเรืองแสง' },

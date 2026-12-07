@@ -15,11 +15,13 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
+import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   OperationType,
   db,
   handleFirestoreError,
+  storage,
 } from '../firebase';
 import {
   BOOTH_SLOTS,
@@ -27,6 +29,7 @@ import {
   EXHIBITION_BOOTHS,
   type ArtworkKind,
   type AvatarId,
+  type BoothMediaType,
   type ExhibitionBooth,
   type GallerySettings,
 } from '../data/galleryData';
@@ -39,6 +42,14 @@ const VALID_ARTWORKS: ArtworkKind[] = [
   'micro-game',
   'eco-packaging',
   'space-soundscape',
+];
+const VALID_MEDIA_TYPES: BoothMediaType[] = [
+  'artwork',
+  'image',
+  'infographic',
+  'video',
+  'website',
+  'document',
 ];
 
 export interface BoothDraftInput {
@@ -57,6 +68,9 @@ export interface BoothDraftInput {
   tools: string[];
   artworkKind: ArtworkKind;
   imageUrl: string;
+  mediaType: BoothMediaType;
+  mediaUrl: string;
+  externalLink: string;
   published: boolean;
 }
 
@@ -194,6 +208,12 @@ function mapFirestoreDocToBooth(id: string, data: Record<string, unknown>): Exhi
     ? data.tools.filter((t): t is string => typeof t === 'string').slice(0, 8)
     : [];
 
+  const mediaType = VALID_MEDIA_TYPES.includes(data.mediaType as BoothMediaType)
+    ? (data.mediaType as BoothMediaType)
+    : typeof data.imageUrl === 'string' && data.imageUrl.trim().length > 0
+    ? 'image'
+    : 'artwork';
+
   return {
     id,
     boothCode: typeof data.boothCode === 'string' ? data.boothCode : `บูธ ${slotIndex + 1}`,
@@ -214,6 +234,9 @@ function mapFirestoreDocToBooth(id: string, data: Record<string, unknown>): Exhi
     tools,
     artworkKind,
     imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
+    mediaType,
+    mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : '',
+    externalLink: typeof data.externalLink === 'string' ? data.externalLink : '',
     published: typeof data.published === 'boolean' ? data.published : true,
     initialLikes: typeof data.likesCount === 'number' ? data.likesCount : 0,
     createdBy: typeof data.createdBy === 'string' ? data.createdBy : undefined,
@@ -278,6 +301,9 @@ export async function saveBooth(
       ? input.artworkKind
       : 'solar-greenhouse',
     imageUrl: sanitizeImageUrl(input.imageUrl),
+    mediaType: VALID_MEDIA_TYPES.includes(input.mediaType) ? input.mediaType : 'artwork',
+    mediaUrl: sanitizeImageUrl(input.mediaUrl),
+    externalLink: sanitizeImageUrl(input.externalLink),
     published: Boolean(input.published),
     updatedAt: serverTimestamp(),
   };
@@ -382,4 +408,39 @@ export async function likeBoothAtomic(boothId: string, uid: string): Promise<voi
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function uploadBoothMediaFile(
+  file: File,
+  uid: string,
+  onProgress?: (percent: number) => void
+): Promise<string> {
+  const maxBytes = 25 * 1024 * 1024; // 25 MB limit
+  if (file.size > maxBytes) {
+    throw new Error('ไฟล์มีขนาดเกิน 25 MB กรุณาอัปโหลดลง Google Drive หรือ YouTube แล้วนำลิงก์มาวางแทน');
+  }
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const storageRef = ref(storage, `booths/${uid}/${Date.now()}_${safeName}`);
+
+  return new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(storageRef, file, {
+      contentType: file.type || undefined,
+    });
+
+    task.on(
+      'state_changed',
+      (snap) => {
+        if (snap.totalBytes > 0 && onProgress) {
+          onProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
+        }
+      },
+      (err) => {
+        reject(err);
+      },
+      () => {
+        void getDownloadURL(task.snapshot.ref).then(resolve).catch(reject);
+      }
+    );
+  });
 }

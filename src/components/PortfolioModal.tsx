@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Heart, LogIn, X } from 'lucide-react';
-import type { ExhibitionBooth } from '../data/galleryData';
+import { Check, ExternalLink, Heart, LogIn, X } from 'lucide-react';
+import { MEDIA_TYPE_OPTIONS, type ExhibitionBooth } from '../data/galleryData';
 import { AvatarSvg } from './AvatarSvg';
-import { GalleryArtwork } from './GalleryArtwork';
+import { PortfolioMediaViewer } from './PortfolioMediaViewer';
 
 interface PortfolioModalProps {
   booth: ExhibitionBooth | null;
@@ -35,11 +35,6 @@ export function PortfolioModal({
   onClose,
 }: PortfolioModalProps) {
   const [pops, setPops] = useState<FloatingPop[]>([]);
-  const [imgFailed, setImgFailed] = useState(false);
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [booth?.id, booth?.imageUrl]);
 
   useEffect(() => {
     if (!booth) return;
@@ -69,7 +64,9 @@ export function PortfolioModal({
     }, 850);
   };
 
-  const showCustomImage = Boolean(booth?.imageUrl && !imgFailed);
+  const mediaMeta = MEDIA_TYPE_OPTIONS.find(
+    (opt) => opt.value === (booth?.mediaType ?? (booth?.imageUrl ? 'image' : 'artwork'))
+  );
 
   return (
     <AnimatePresence>
@@ -100,6 +97,7 @@ export function PortfolioModal({
               <div>
                 <p className="text-xs font-medium text-[#EAB949]">
                   {booth.boothCode} · {booth.category} · {booth.studentClass}
+                  {mediaMeta ? ` · ${mediaMeta.shortLabel}` : ''}
                 </p>
                 <h2
                   id="booth-modal-title"
@@ -121,20 +119,15 @@ export function PortfolioModal({
 
             {/* Modal Content */}
             <div className="overflow-y-auto p-5 sm:p-7">
-              {/* Custom HTTPS Artwork Photo or Built-In Vector Artwork */}
-              {showCustomImage ? (
-                <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-[#EAB949]/30 bg-[#090D1A]">
-                  <img
-                    src={booth.imageUrl}
-                    alt={`ภาพผลงาน ${booth.title}`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setImgFailed(true)}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              ) : (
-                <GalleryArtwork kind={booth.artworkKind} title={booth.title} />
-              )}
+              {/* Rich Multi-Format Showcase Stage (Image / Infographic / Video / Website / PDF / Vector) */}
+              <PortfolioMediaViewer
+                title={booth.title}
+                artworkKind={booth.artworkKind}
+                mediaType={booth.mediaType}
+                mediaUrl={booth.mediaUrl}
+                imageUrl={booth.imageUrl}
+                externalLink={booth.externalLink}
+              />
 
               {/* Student Creator Row with Mini Avatar */}
               <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
@@ -237,6 +230,19 @@ export function PortfolioModal({
                       {booth.tools.join(' · ')}
                     </span>
                   </p>
+                )}
+                {booth.externalLink && (
+                  <div className="pt-2">
+                    <a
+                      href={booth.externalLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#38BDF8]/45 bg-[#10203A] px-4 py-2 text-xs font-semibold text-[#7DD3FC] transition-colors hover:border-[#38BDF8] hover:text-white"
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>เยี่ยมชมเว็บไซต์ / ลิงก์ผลงานเพิ่มเติม</span>
+                    </a>
+                  </div>
                 )}
               </div>
             </div>

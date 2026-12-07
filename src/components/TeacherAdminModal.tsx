@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   Database,
   ExternalLink,
+  Layers,
   Loader2,
   LogIn,
   LogOut,
@@ -13,6 +14,7 @@ import {
   Save,
   Settings,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -21,8 +23,10 @@ import {
   AURA_COLOR_OPTIONS,
   AVATAR_PRESETS,
   BOOTH_SLOTS,
+  MEDIA_TYPE_OPTIONS,
   type ArtworkKind,
   type AvatarId,
+  type BoothMediaType,
   type ExhibitionBooth,
   type GallerySettings,
 } from '../data/galleryData';
@@ -31,9 +35,12 @@ import {
   saveBooth,
   saveGallerySettings,
   seedInitialExhibitionData,
+  uploadBoothMediaFile,
   type BoothDraftInput,
 } from '../services/galleryService';
+import { detectSuggestedMediaType } from '../utils/mediaParser';
 import { AvatarSvg } from './AvatarSvg';
+import { PortfolioMediaViewer } from './PortfolioMediaViewer';
 
 interface TeacherAdminModalProps {
   open: boolean;
@@ -76,6 +83,9 @@ function createEmptyDraft(usedSlots: Set<number>, defaultClass: string): BoothDr
     tools: ['React', 'Design'],
     artworkKind: 'solar-greenhouse',
     imageUrl: '',
+    mediaType: 'image',
+    mediaUrl: '',
+    externalLink: '',
     published: true,
   };
 }
@@ -105,6 +115,9 @@ export function TeacherAdminModal({
 
   const [settingsDraft, setSettingsDraft] = useState<GallerySettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadHelperMsg, setUploadHelperMsg] = useState<string | null>(null);
+  const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -134,11 +147,14 @@ export function TeacherAdminModal({
     setBoothDraft(draft);
     setToolsInput(draft.tools.join(', '));
     setStatusMessage(null);
+    setUploadHelperMsg(null);
   };
 
   const startEditBooth = (booth: ExhibitionBooth) => {
     setEditingBooth(booth);
     setIsCreatingNew(false);
+    const derivedType: BoothMediaType =
+      booth.mediaType ?? (booth.imageUrl ? 'image' : 'artwork');
     setBoothDraft({
       id: booth.id,
       boothCode: booth.boothCode,
@@ -155,16 +171,66 @@ export function TeacherAdminModal({
       tools: booth.tools,
       artworkKind: booth.artworkKind,
       imageUrl: booth.imageUrl,
+      mediaType: derivedType,
+      mediaUrl: booth.mediaUrl || booth.imageUrl || '',
+      externalLink: booth.externalLink || '',
       published: booth.published,
     });
     setToolsInput(booth.tools.join(', '));
     setStatusMessage(null);
+    setUploadHelperMsg(null);
   };
 
   const cancelBoothEditor = () => {
     setEditingBooth(null);
     setIsCreatingNew(false);
     setStatusMessage(null);
+    setUploadHelperMsg(null);
+  };
+
+  const handleMediaFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user) return;
+
+    setUploadProgress(1);
+    setUploadHelperMsg(null);
+    setStatusMessage(null);
+
+    try {
+      const downloadUrl = await uploadBoothMediaFile(file, user.uid, (pct) => {
+        setUploadProgress(pct);
+      });
+
+      let detectedType: BoothMediaType = boothDraft.mediaType;
+      if (file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name)) {
+        detectedType = 'video';
+      } else if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        detectedType = 'document';
+      } else if (file.type.startsWith('image/')) {
+        detectedType = boothDraft.mediaType === 'infographic' ? 'infographic' : 'image';
+      }
+
+      setBoothDraft((prev) => ({
+        ...prev,
+        mediaType: detectedType,
+        mediaUrl: downloadUrl,
+        imageUrl: detectedType === 'image' || detectedType === 'infographic' ? downloadUrl : prev.imageUrl,
+      }));
+      setStatusMessage({
+        type: 'success',
+        text: `อัปโหลดไฟล์ "${file.name}" สำเร็จแล้ว! ตรวจสอบตัวอย่างด้านล่างแล้วกดบันทึกผลงานได้เลย`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUploadHelperMsg(
+        msg.includes('25 MB')
+          ? msg
+          : 'ยังไม่ได้เปิดใช้งาน Firebase Storage บนโปรเจกต์นี้ (หรือสิทธิ์อัปโหลดยังไม่เปิด) — วิธีที่ง่ายที่สุด: อัปโหลดไฟล์ลง Google Drive (แชร์แบบ ทุกคนที่มีลิงก์) หรือ YouTube / Canva แล้วนำลิงก์มาวางในช่องด้านล่าง ระบบจะแสดงภาพ/วิดีโอ/สไลด์ให้ทันที!'
+      );
+    } finally {
+      setUploadProgress(null);
+    }
   };
 
   const handleSaveBooth = async (e: React.FormEvent) => {
@@ -177,10 +243,19 @@ export function TeacherAdminModal({
       });
       return;
     }
-    if (boothDraft.imageUrl.trim() && !/^https:\/\/.+/.test(boothDraft.imageUrl.trim())) {
+    const cleanMediaUrl = boothDraft.mediaUrl.trim();
+    const cleanExtLink = boothDraft.externalLink.trim();
+    if (cleanMediaUrl && !/^https:\/\/.+/.test(cleanMediaUrl)) {
       setStatusMessage({
         type: 'error',
-        text: 'ลิงก์รูปภาพต้องขึ้นต้นด้วย https:// เท่านั้น (หรือเว้นว่างเพื่อใช้ภาพเวกเตอร์ในตัว)',
+        text: 'ลิงก์ไฟล์ผลงานต้องขึ้นต้นด้วย https:// เท่านั้น',
+      });
+      return;
+    }
+    if (cleanExtLink && !/^https:\/\/.+/.test(cleanExtLink)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'ลิงก์เว็บไซต์/ผลงานเพิ่มเติมต้องขึ้นต้นด้วย https:// เท่านั้น',
       });
       return;
     }
@@ -750,35 +825,169 @@ export function TeacherAdminModal({
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-300">
-                            เครื่องมือที่ใช้ (คั่นด้วยเครื่องหมายจุลภาค ,)
-                          </label>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300">
+                          เครื่องมือที่ใช้ (คั่นด้วยเครื่องหมายจุลภาค ,)
+                        </label>
+                        <input
+                          type="text"
+                          value={toolsInput}
+                          onChange={(e) => setToolsInput(e.target.value)}
+                          placeholder="เช่น Canva, Arduino, Python, Premiere Pro"
+                          className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Multi-Format Media Showcase Studio */}
+                      <div className="space-y-3.5 rounded-2xl border border-[#38BDF8]/30 bg-[#0C1427] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-sm font-bold text-white">
+                            <Layers className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
+                            <span>สื่อผลงานที่แสดงบนบูธ (ภาพ / อินโฟกราฟิก / วิดีโอ / เว็บไซต์ / PDF)</span>
+                          </div>
+
                           <input
-                            type="text"
-                            value={toolsInput}
-                            onChange={(e) => setToolsInput(e.target.value)}
-                            placeholder="เช่น Canva, Arduino, Python"
-                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            ref={mediaFileInputRef}
+                            type="file"
+                            accept="image/*,video/mp4,video/webm,application/pdf"
+                            onChange={(e) => void handleMediaFileUpload(e)}
+                            className="hidden"
                           />
+                          <button
+                            type="button"
+                            disabled={uploadProgress !== null}
+                            onClick={() => mediaFileInputRef.current?.click()}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#38BDF8]/50 bg-[#12243F] px-3 py-1.5 text-xs font-semibold text-[#7DD3FC] transition-colors hover:border-[#38BDF8] hover:text-white disabled:opacity-60"
+                          >
+                            {uploadProgress !== null ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                <span>กำลังอัปโหลด {uploadProgress}%</span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>อัปโหลดไฟล์จากเครื่อง</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {uploadHelperMsg && (
+                          <div className="rounded-xl border border-amber-400/35 bg-amber-950/35 p-3 text-xs leading-relaxed text-amber-100">
+                            <p>{uploadHelperMsg}</p>
+                            <a
+                              href="https://console.firebase.google.com/project/turnkey-shell-qn50x/storage"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1.5 inline-flex items-center gap-1 font-semibold text-[#F7D774] underline underline-offset-2"
+                            >
+                              <span>เปิดตั้งค่า Firebase Storage (หากต้องการอัปโหลดตรง)</span>
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-300">
+                              ประเภทสื่อผลงาน
+                            </label>
+                            <select
+                              value={boothDraft.mediaType}
+                              onChange={(e) =>
+                                setBoothDraft({
+                                  ...boothDraft,
+                                  mediaType: e.target.value as BoothMediaType,
+                                })
+                              }
+                              className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#080C17] px-3 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            >
+                              {MEDIA_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-slate-300">
+                              ลิงก์ไฟล์ผลงานหลัก (YouTube / Google Drive / Canva / เว็บ / ภาพ)
+                            </label>
+                            <input
+                              type="url"
+                              maxLength={500}
+                              value={boothDraft.mediaUrl}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const suggested = val.trim()
+                                  ? detectSuggestedMediaType(val)
+                                  : boothDraft.mediaType;
+                                setBoothDraft((prev) => ({
+                                  ...prev,
+                                  mediaUrl: val,
+                                  imageUrl:
+                                    suggested === 'image' || suggested === 'infographic'
+                                      ? val
+                                      : prev.imageUrl,
+                                  mediaType:
+                                    prev.mediaType === 'artwork' || val.trim().length > 12
+                                      ? suggested
+                                      : prev.mediaType,
+                                }));
+                              }}
+                              placeholder={
+                                MEDIA_TYPE_OPTIONS.find((o) => o.value === boothDraft.mediaType)
+                                  ?.placeholder ?? 'https://...'
+                              }
+                              className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#080C17] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            />
+                          </div>
                         </div>
 
                         <div>
                           <label className="block text-xs font-medium text-slate-300">
-                            ลิงก์รูปภาพผลงานจริง (ไม่บังคับ · https://)
+                            ลิงก์เว็บไซต์หรือไฟล์เพิ่มเติม (ไม่บังคับ · แสดงเป็นปุ่มกดเปิดเต็มจอ)
                           </label>
                           <input
                             type="url"
                             maxLength={500}
-                            value={boothDraft.imageUrl}
+                            value={boothDraft.externalLink}
                             onChange={(e) =>
-                              setBoothDraft({ ...boothDraft, imageUrl: e.target.value })
+                              setBoothDraft({ ...boothDraft, externalLink: e.target.value })
                             }
-                            placeholder="เว้นว่างเพื่อใช้ภาพเวกเตอร์ในตัว"
-                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#090D18] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
+                            placeholder="เช่น ลิงก์เว็บไซต์นักเรียน, Canva, GitHub หรือ Google Drive โฟลเดอร์งาน"
+                            className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/15 bg-[#080C17] px-3.5 text-sm text-white focus:border-[#EAB949] focus:outline-none"
                           />
                         </div>
+
+                        <p className="text-[11px] leading-relaxed text-slate-400">
+                          เคล็ดลับ: รองรับลิงก์ <strong className="text-slate-200">Google Drive</strong> (ตั้งค่าแชร์เป็น “ทุกคนที่มีลิงก์”),{' '}
+                          <strong className="text-slate-200">YouTube</strong>,{' '}
+                          <strong className="text-slate-200">Canva</strong>,{' '}
+                          <strong className="text-slate-200">Google Slides</strong>,{' '}
+                          <strong className="text-slate-200">Scratch</strong> และ{' '}
+                          <strong className="text-slate-200">เว็บไซต์นักเรียน</strong> โดยระบบจะแปลงเป็นตัวแสดงผลให้อัตโนมัติ
+                        </p>
+
+                        {/* Live Compact Media Preview inside Editor */}
+                        {boothDraft.mediaUrl.trim() && /^https:\/\/.+/.test(boothDraft.mediaUrl.trim()) && (
+                          <div className="pt-1">
+                            <p className="mb-1.5 text-[11px] font-semibold text-[#EAB949]">
+                              ตัวอย่างการแสดงผลจริงบนหน้าเว็บ:
+                            </p>
+                            <PortfolioMediaViewer
+                              compact
+                              title={boothDraft.title || 'ตัวอย่างผลงาน'}
+                              artworkKind={boothDraft.artworkKind}
+                              mediaType={boothDraft.mediaType}
+                              mediaUrl={boothDraft.mediaUrl}
+                              imageUrl={boothDraft.imageUrl}
+                              externalLink={boothDraft.externalLink}
+                            />
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">

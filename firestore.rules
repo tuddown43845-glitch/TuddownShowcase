@@ -122,6 +122,9 @@ service cloud.firestore {
           'tools',
           'artworkKind',
           'imageUrl',
+          'mediaType',
+          'mediaUrl',
+          'externalLink',
           'published',
           'likesCount',
           'createdBy',
@@ -149,6 +152,9 @@ service cloud.firestore {
           'space-soundscape'
         ]
         && data.imageUrl is string && data.imageUrl.size() <= 500 && data.imageUrl.matches('^(|https://.+)$')
+        && (!('mediaType' in data) || data.mediaType in ['artwork', 'image', 'infographic', 'video', 'website', 'document'])
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500 && data.mediaUrl.matches('^(|https://.+)$')))
+        && (!('externalLink' in data) || (data.externalLink is string && data.externalLink.size() <= 500 && data.externalLink.matches('^(|https://.+)$')))
         && data.published is bool
         && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
         && isValidId(data.createdBy)
@@ -251,6 +257,9 @@ service cloud.firestore {
               'tools',
               'artworkKind',
               'imageUrl',
+              'mediaType',
+              'mediaUrl',
+              'externalLink',
               'published',
               'likesCount',
               'updatedAt'
